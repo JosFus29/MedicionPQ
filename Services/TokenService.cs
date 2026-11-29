@@ -9,6 +9,9 @@ namespace MedicionPQ.Services;
 /// <summary>Crea tokens JWT firmados para identificar y autorizar a una cuenta autenticada.</summary>
 public class TokenService
 {
+    /// <summary>Nombre del claim del JWT con el nombre completo de la persona.</summary>
+    public const string ClaimNombreCompleto = "nombreCompleto";
+
     private readonly IConfiguration _config;
 
     /// <summary>Inicializa el servicio con la configuración de emisor, audiencia y clave JWT.</summary>
@@ -31,6 +34,8 @@ public class TokenService
             new Claim(ClaimTypes.NameIdentifier, usuario.idUsuario.ToString()),
             new Claim(ClaimTypes.Email, usuario.correo),
             new Claim(ClaimTypes.Name, usuario.nombreUsuario),
+            // Nombre completo para mostrarlo en el frontend (encabezado e iniciales); el nombre de usuario va en Name.
+            new Claim(ClaimNombreCompleto, string.IsNullOrWhiteSpace(usuario.nombreCompleto) ? usuario.nombreUsuario : usuario.nombreCompleto),
             new Claim(ClaimTypes.Role, usuario.rol.ToString())
         };
 

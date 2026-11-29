@@ -42,7 +42,7 @@ public class RegistroAprobacionTests
         var db = CrearDb();
         var userService = new UserService(db, new PasswordService());
 
-        var (exito, mensaje, usuario) = await userService.RegisterAsync(Correo, Contrasena, "Nuevo");
+        var (exito, mensaje, usuario) = await userService.RegisterAsync(Correo, Contrasena, "Nuevo", "Nuevo Usuario");
 
         Assert.True(exito);
         Assert.Equal(UserService.MensajeRegistroPendiente, mensaje);
@@ -57,7 +57,7 @@ public class RegistroAprobacionTests
     {
         var db = CrearDb();
         var pwd = new PasswordService();
-        await new UserService(db, pwd).RegisterAsync(Correo, Contrasena, "Nuevo");
+        await new UserService(db, pwd).RegisterAsync(Correo, Contrasena, "Nuevo", "Nuevo Usuario");
 
         var resultado = await CrearAuthService(db, pwd).ValidarLoginAsync(Correo, Contrasena);
 
@@ -72,7 +72,7 @@ public class RegistroAprobacionTests
         var db = CrearDb();
         var pwd = new PasswordService();
         var userService = new UserService(db, pwd);
-        var (_, _, registrado) = await userService.RegisterAsync(Correo, Contrasena, "Nuevo");
+        var (_, _, registrado) = await userService.RegisterAsync(Correo, Contrasena, "Nuevo", "Nuevo Usuario");
 
         var (aprobada, _, _, _) = await userService.UpdateUserAsync(registrado!.idUsuario, new UpdateUserRequest
         {

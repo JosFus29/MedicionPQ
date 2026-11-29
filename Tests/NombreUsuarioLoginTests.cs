@@ -53,7 +53,7 @@ public class NombreUsuarioLoginTests
         var servicio = new UserService(db, new PasswordService());
         await servicio.CreateUserAsync("ana@example.com", Contrasena, "Ana López", Usuario.TipoRol.Usuario);
 
-        var (exito, mensaje, _) = await servicio.RegisterAsync("otra@example.com", Contrasena, "  ana   LÓPEZ ");
+        var (exito, mensaje, _) = await servicio.RegisterAsync("otra@example.com", Contrasena, "  ana   LÓPEZ ", "Otra Persona");
 
         Assert.False(exito);
         Assert.Equal(NombreUsuarioPolicy.MensajeDuplicadoRegistro, mensaje);
@@ -67,7 +67,7 @@ public class NombreUsuarioLoginTests
         var db = CrearDb();
         var servicio = new UserService(db, new PasswordService());
 
-        var (exito, _, usuario) = await servicio.RegisterAsync("ana@example.com", Contrasena, "  Ana    María   López ");
+        var (exito, _, usuario) = await servicio.RegisterAsync("ana@example.com", Contrasena, "  Ana    María   López ", "Ana María López");
 
         Assert.True(exito);
         Assert.Equal("Ana María López", usuario!.nombreUsuario);
@@ -81,7 +81,7 @@ public class NombreUsuarioLoginTests
         var db = CrearDb();
         var servicio = new UserService(db, new PasswordService());
 
-        var (exito, _, _) = await servicio.RegisterAsync("ana@example.com", Contrasena, nombre);
+        var (exito, _, _) = await servicio.RegisterAsync("ana@example.com", Contrasena, nombre, "Ana López");
 
         Assert.False(exito);
         Assert.Empty(db.Usuarios);

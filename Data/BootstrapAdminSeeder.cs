@@ -67,6 +67,7 @@ public static class BootstrapAdminSeeder
             tiempoSesion = 60,
             edo = true,
             nombreUsuario = nombreUsuario,
+            nombreCompleto = "Super Administrador",
             rol = Usuario.TipoRol.SuperAdministrador
         });
 

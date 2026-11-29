@@ -43,7 +43,8 @@ public class AuthController : ControllerBase
         var (exito, mensaje, usuario) = await _userService.RegisterAsync(
             request.Correo,
             request.Contrasena,
-            request.NombreUsuario);
+            request.NombreUsuario,
+            request.NombreCompleto);
 
         if (!exito)
         {

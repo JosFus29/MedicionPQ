@@ -38,9 +38,16 @@ public class Usuario
     public bool edo { get; set; }
 
     /// <summary>
-    /// Nombre visible del usuario.
+    /// Nombre de usuario: único y sirve para iniciar sesión en lugar del correo (ver <see cref="NombreUsuarioPolicy"/>).
     /// </summary>
     public string nombreUsuario { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Nombre completo de la persona (nombre y apellidos). Se muestra en el sistema y en los correos;
+    /// no sirve para iniciar sesión y se puede repetir (ver <see cref="NombreCompletoPolicy"/>).
+    /// La columna se crea con Database/Scripts/20261129_NombreCompleto.sql.
+    /// </summary>
+    public string nombreCompleto { get; set; } = string.Empty;
 
     /// <summary>
     /// Roles válidos para usuario dentro del sistema.
