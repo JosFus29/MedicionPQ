@@ -21,10 +21,16 @@ public class CreateUserRequest
     public string Contrasena { get; set; } = string.Empty;
 
     /// <summary>
-    /// Nombre visible del usuario.
+    /// Nombre de usuario (único; sirve para iniciar sesión).
     /// </summary>
     [Required]
     public string NombreUsuario { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Nombre completo de la persona.
+    /// </summary>
+    [Required]
+    public string NombreCompleto { get; set; } = string.Empty;
 
     /// <summary>
     /// Rol asignado al usuario creado. Por defecto Usuario.

@@ -12,12 +12,18 @@ public class UpdateUserRequest
     public string Correo { get; set; } = string.Empty;
 
     /// <summary>
-    /// Nombre de usuario: se muestra en el sistema y también sirve para iniciar sesión. Es único (sin importar
+    /// Nombre de usuario: sirve para iniciar sesión en lugar del correo. Es único (sin importar
     /// mayúsculas ni espacios de más), puede llevar espacios, tiene de 3 a 50 caracteres y no puede llevar "@"
     /// (ver <see cref="NombreUsuarioPolicy"/>).
     /// </summary>
     [Required]
     public string NombreUsuario { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Nombre completo de la persona (3 a 100 caracteres). Si no se envía (null), se conserva el que ya tiene,
+    /// para que un cliente que todavía no conoce este campo no lo borre.
+    /// </summary>
+    public string? NombreCompleto { get; set; }
 
     /// <summary>Rol: 5 para SuperAdministrador, 1 para Administrador o 2 para Usuario.</summary>
     [EnumDataType(typeof(Usuario.TipoRol))]
