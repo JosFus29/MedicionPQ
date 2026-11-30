@@ -10,8 +10,10 @@ public class UsuarioDto
     public int idUsuario { get; set; }
     /// <summary>Correo asociado a la cuenta.</summary>
     public string correo { get; set; } = string.Empty;
-    /// <summary>Nombre visible de la cuenta.</summary>
+    /// <summary>Nombre de usuario (único; sirve para iniciar sesión).</summary>
     public string nombreUsuario { get; set; } = string.Empty;
+    /// <summary>Nombre completo de la persona.</summary>
+    public string nombreCompleto { get; set; } = string.Empty;
     /// <summary>Rol asignado a la cuenta.</summary>
     public Usuario.TipoRol rol { get; set; }
     /// <summary>Indica si la cuenta está activa.</summary>

@@ -29,6 +29,7 @@ public class UserService : IUserService
                 idUsuario = u.idUsuario,
                 correo = u.correo,
                 nombreUsuario = u.nombreUsuario,
+                nombreCompleto = u.nombreCompleto,
                 rol = u.rol,
                 edo = u.edo,
                 tiempoSesion = u.tiempoSesion
@@ -47,6 +48,7 @@ public class UserService : IUserService
                 idUsuario = u.idUsuario,
                 correo = u.correo,
                 nombreUsuario = u.nombreUsuario,
+                nombreCompleto = u.nombreCompleto,
                 rol = u.rol,
                 edo = u.edo,
                 tiempoSesion = u.tiempoSesion
@@ -62,9 +64,13 @@ public class UserService : IUserService
     public async Task<(bool Exito, string Mensaje, UsuarioDto? Usuario)> RegisterAsync(
         string correo,
         string contrasena,
-        string nombreUsuario)
+        string nombreUsuario,
+        string nombreCompleto)
     {
-        var (exito, mensaje, usuario) = await CreateUserAsync(correo, contrasena, nombreUsuario, Usuario.TipoRol.Usuario, activo: false);
+        // En el registro el nombre completo es obligatorio (CreateUserAsync lo deja opcional para usos internos).
+        if (string.IsNullOrWhiteSpace(nombreCompleto)) return (false, "El nombre completo es obligatorio.", null);
+
+        var (exito, mensaje, usuario) = await CreateUserAsync(correo, contrasena, nombreUsuario, Usuario.TipoRol.Usuario, activo: false, nombreCompleto);
         return exito
             ? (true, MensajeRegistroPendiente, usuario)
             : (false, mensaje, null);
@@ -77,11 +83,12 @@ public class UserService : IUserService
     /// <summary>Valida los datos, evita correos duplicados, aplica hash y guarda una nueva cuenta.</summary>
     /// <param name="correo">Correo único de la cuenta.</param>
     /// <param name="contrasena">Contraseña en texto plano de al menos ocho caracteres.</param>
-    /// <param name="nombreUsuario">Nombre visible de la cuenta.</param>
+    /// <param name="nombreUsuario">Nombre de usuario único (sirve para iniciar sesión).</param>
     /// <param name="rol">Rol asignado al usuario.</param>
     /// <param name="activo">Estado inicial de la cuenta; <c>false</c> la deja pendiente de aprobación.</param>
+    /// <param name="nombreCompleto">Nombre completo de la persona; si es null se usa el nombre de usuario.</param>
     /// <returns>Resultado de la operación, mensaje y DTO creado si tiene éxito.</returns>
-    public async Task<(bool Exito, string Mensaje, UsuarioDto? Usuario)> CreateUserAsync(string correo, string contrasena, string nombreUsuario, Usuario.TipoRol rol, bool activo = true)
+    public async Task<(bool Exito, string Mensaje, UsuarioDto? Usuario)> CreateUserAsync(string correo, string contrasena, string nombreUsuario, Usuario.TipoRol rol, bool activo = true, string? nombreCompleto = null)
     {
         if (string.IsNullOrWhiteSpace(correo) || string.IsNullOrWhiteSpace(contrasena) || string.IsNullOrWhiteSpace(nombreUsuario))
             return (false, "Datos incompletos.", null);
@@ -91,6 +98,8 @@ public class UserService : IUserService
         var emailAttr = new System.ComponentModel.DataAnnotations.EmailAddressAttribute();
         if (!emailAttr.IsValid(correo)) return (false, "Correo inválido.", null);
         if (NombreUsuarioPolicy.Validar(nombreUsuario) is { } errorNombre) return (false, errorNombre, null);
+        var completo = NombreCompletoPolicy.Normalizar(nombreCompleto ?? nombreUsuario);
+        if (NombreCompletoPolicy.Validar(completo) is { } errorCompleto) return (false, errorCompleto, null);
         if (!PasswordPolicy.IsValid(contrasena)) return (false, PasswordPolicy.ErrorMessage, null);
         if (!Enum.IsDefined(rol)) return (false, "Rol inválido.", null);
 
@@ -107,6 +116,7 @@ public class UserService : IUserService
             correo = correo,
             contrasena = _passwordService.HashPassword(contrasena),
             nombreUsuario = nombreUsuario,
+            nombreCompleto = completo,
             rol = rol,
             edo = activo,
             tiempoSesion = 60
@@ -120,6 +130,7 @@ public class UserService : IUserService
             idUsuario = nuevo.idUsuario,
             correo = nuevo.correo,
             nombreUsuario = nuevo.nombreUsuario,
+            nombreCompleto = nuevo.nombreCompleto,
             rol = nuevo.rol,
             edo = nuevo.edo,
             tiempoSesion = nuevo.tiempoSesion
@@ -128,7 +139,7 @@ public class UserService : IUserService
 
     /// <summary>Actualiza los campos editables de una cuenta existente; no cambia su contraseña.</summary>
     /// <param name="id">Identificador de la cuenta.</param>
-    /// <param name="request">Valores nuevos de correo, nombre, rol, estado y duración de sesión.</param>
+    /// <param name="request">Valores nuevos de correo, nombre de usuario, nombre completo, rol, estado y duración de sesión.</param>
     /// <param name="rolSolicitante">Rol obtenido del JWT para aplicar las restricciones sobre cuentas SuperAdministrador.</param>
     /// <returns>Resultado de la operación, mensaje y DTO actualizado si tiene éxito.</returns>
     public async Task<(bool Exito, bool Prohibido, string Mensaje, UsuarioDto? Usuario)> UpdateUserAsync(
@@ -154,6 +165,12 @@ public class UserService : IUserService
         var cambiaNombre = claveNombre != NombreUsuarioPolicy.Clave(usuario.nombreUsuario);
         if (string.IsNullOrEmpty(nombreNormalizado)) return (false, false, "Nombre de usuario requerido.", null);
         if (cambiaNombre && NombreUsuarioPolicy.Validar(nombreNormalizado) is { } errorNombre) return (false, false, errorNombre, null);
+        // Nombre completo: si no viene se conserva; sus reglas también se aplican solo si cambia.
+        var completoNormalizado = request.NombreCompleto is null
+            ? usuario.nombreCompleto
+            : NombreCompletoPolicy.Normalizar(request.NombreCompleto);
+        if (completoNormalizado != usuario.nombreCompleto && NombreCompletoPolicy.Validar(completoNormalizado) is { } errorCompleto)
+            return (false, false, errorCompleto, null);
         if (!Enum.IsDefined(request.Rol)) return (false, false, "Rol inválido.", null);
         if (request.TiempoSesion is < 1 or > 1440) return (false, false, "El tiempo de sesión debe estar entre 1 y 1440 minutos.", null);
 
@@ -165,6 +182,7 @@ public class UserService : IUserService
 
         usuario.correo = correoNormalizado;
         usuario.nombreUsuario = nombreNormalizado;
+        usuario.nombreCompleto = completoNormalizado;
         usuario.rol = request.Rol;
         usuario.edo = request.Edo;
         usuario.tiempoSesion = request.TiempoSesion;
@@ -176,6 +194,7 @@ public class UserService : IUserService
             idUsuario = usuario.idUsuario,
             correo = usuario.correo,
             nombreUsuario = usuario.nombreUsuario,
+            nombreCompleto = usuario.nombreCompleto,
             rol = usuario.rol,
             edo = usuario.edo,
             tiempoSesion = usuario.tiempoSesion

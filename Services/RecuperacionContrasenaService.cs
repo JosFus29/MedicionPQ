@@ -94,7 +94,7 @@ public class RecuperacionContrasenaService : IRecuperacionContrasenaService
             await _emailService.EnviarAsync(
                 usuario.correo,
                 "Código de verificación para cambiar tu contraseña - MedicionPQ",
-                $"Hola {usuario.nombreUsuario}:\n\nTu código de verificación para cambiar tu contraseña es: {codigo}\n\n" +
+                $"Hola {(string.IsNullOrWhiteSpace(usuario.nombreCompleto) ? usuario.nombreUsuario : usuario.nombreCompleto)}:\n\nTu código de verificación para cambiar tu contraseña es: {codigo}\n\n" +
                 $"Vence en {MinutosVigencia} minutos y solo se puede usar una vez.\n" +
                 "Si no pediste este código, ignora este correo: tu contraseña no ha cambiado.");
 
