@@ -278,7 +278,9 @@ public class ConexionMedidorService : IConexionMedidorService
             .Select(punto => new
             {
                 punto.IdPunto,
+                punto.IdGE,
                 punto.Tag,
+                punto.Descripcion,
                 punto.DirCCEC,
                 punto.DirMB
             })
@@ -367,10 +369,9 @@ public class ConexionMedidorService : IConexionMedidorService
         var puntosResultado = puntosBd
             .Select((punto, indice) => new LecturaPuntoResult
             {
-                IdPunto = punto.IdPunto,
+                IdGE = punto.IdGE,
                 Tag = punto.Tag,
-                DirCCEC = punto.DirCCEC,
-                DirModbus = punto.DirMB,
+                Descripcion = punto.Descripcion,
                 Valor = puntosDll[indice].Valor
             })
             .ToList();
@@ -401,54 +402,58 @@ public class ConexionMedidorService : IConexionMedidorService
     }
 
     /// <summary>
-    /// Obtiene de PuntosIO los puntos activos de armónicos (IdGF = 6) y envía cada uno a la DLL como PuntoIODto;
-    /// la fase es el IdGE del punto (1 = A, 2 = B, 3 = C). Puede haber varios puntos por fase (ARM_V* y ARM_I*).
-    /// Todos se solicitan en una sola conexión.
+    /// Obtiene de PuntosIO solo los puntos de armónicos (IdGF = 6) que pidió el front: activos, de la variable indicada
+    /// (Tag ARM_V* para "V" o ARM_I* para "I") y con IdGE en las fases indicadas (1 = A, 2 = B, 3 = C).
+    /// Envía cada uno a la DLL como PuntoIODto, con su IdGE como fase, en una sola conexión.
+    /// Si alguna fase pedida no tiene punto activo, no se llama a la DLL.
     /// </summary>
-    public async Task<LecturaArmonicosResult> SolicitarArmonicosAsync(ConexionMedidorRequest request)
+    public async Task<LecturaArmonicosResult> SolicitarArmonicosAsync(SolicitudArmonicosRequest request)
     {
         var (idMedidor, medidorComs) = await ObtenerMedidorComsAsync(request.IdMedidor);
 
-        _logger.LogInformation(
-            "Buscando puntos de armónicos en PuntosIO: IdMedidor={IdMedidor}, IdGF={IdGF}",
-            idMedidor,
-            IdGFArmonicos);
+        var prefijoTag = $"ARM_{request.Variable}";
+        var fases = request.Fases.Distinct().ToList();
 
-        // Orden: fase A, B, C; dentro de cada fase, ARM_V* antes que ARM_I*.
+        _logger.LogInformation(
+            "Buscando puntos de armónicos en PuntosIO: IdMedidor={IdMedidor}, IdGF={IdGF}, Variable={Variable}, Fases={Fases}",
+            idMedidor,
+            IdGFArmonicos,
+            request.Variable,
+            string.Join(",", fases));
+
         var puntosBd = await _db.PuntosIO
             .AsNoTracking()
-            .Where(punto => punto.IdGF == IdGFArmonicos && punto.Edo)
+            .Where(punto => punto.IdGF == IdGFArmonicos
+                && punto.Edo
+                && fases.Contains(punto.IdGE)
+                && punto.Tag.StartsWith(prefijoTag))
             .OrderBy(punto => punto.IdGE)
-            .ThenByDescending(punto => punto.Tag)
+            .ThenBy(punto => punto.Tag)
             .Select(punto => new
             {
                 punto.IdPunto,
                 punto.Tag,
+                punto.Descripcion,
                 punto.IdGE,
                 punto.DirCCEC,
                 punto.DirMB
             })
             .ToListAsync();
 
-        if (puntosBd.Count == 0)
+        var fasesSinPunto = fases
+            .Where(fase => puntosBd.All(punto => punto.IdGE != fase))
+            .OrderBy(fase => fase)
+            .ToList();
+        if (fasesSinPunto.Count > 0)
         {
             _logger.LogWarning(
-                "No hay puntos PuntosIO activos con IdGF={IdGF} (armónicos); no se llamará a la DLL. IdMedidor={IdMedidor}",
-                IdGFArmonicos,
-                idMedidor);
-            throw new InvalidOperationException($"No hay puntos activos configurados con IdGF = {IdGFArmonicos} para solicitar armónicos.");
-        }
-
-        // El IdGE es la fase que se envía a la DLL: solo se admiten 1, 2 y 3.
-        var fasesInvalidas = puntosBd.Where(punto => punto.IdGE is < 1 or > 3).ToList();
-        if (fasesInvalidas.Count > 0)
-        {
-            _logger.LogError(
-                "Hay puntos de armónicos con IdGE fuera de 1-3. IdMedidor={IdMedidor}, IdPuntos={IdPuntos}",
+                "Faltan puntos de armónicos activos para algunas fases; no se llamará a la DLL. IdMedidor={IdMedidor}, Variable={Variable}, FasesSinPunto={FasesSinPunto}",
                 idMedidor,
-                string.Join(",", fasesInvalidas.Select(punto => punto.IdPunto)));
+                request.Variable,
+                string.Join(",", fasesSinPunto));
             throw new InvalidOperationException(
-                $"Uno o más puntos con IdGF = {IdGFArmonicos} tienen un IdGE distinto de 1, 2 o 3 (fases A, B y C).");
+                $"No hay punto activo de armónicos ({prefijoTag}*, IdGF = {IdGFArmonicos}) para la(s) fase(s): " +
+                $"{string.Join(", ", fasesSinPunto.Select(fase => $"{LetraFase(fase)} (IdGE = {fase})"))}.");
         }
 
         var puntosInvalidos = puntosBd
@@ -485,48 +490,51 @@ public class ConexionMedidorService : IConexionMedidorService
         var (conectado, valoresPorPunto) = await _comsClient.ConectarYSolicitarArmonicosAsync(medidorComs, puntosDll);
         cronometro.Stop();
 
-        var puntosResultado = puntosBd
-            .Select((punto, indice) => new ArmonicosPuntoResult
-            {
-                Fase = punto.IdGE,
-                NombreFase = ArmonicosPuntoResult.LetraFase(punto.IdGE),
-                Tipo = ArmonicosPuntoResult.TipoDesdeTag(punto.Tag),
-                IdPunto = punto.IdPunto,
-                Tag = punto.Tag,
-                DirCCEC = punto.DirCCEC,
-                DirModbus = punto.DirMB,
-                Exitosa = valoresPorPunto[indice] is not null,
-                Valores = valoresPorPunto[indice] ?? Array.Empty<float>()
-            })
+        var puntosFallidos = puntosBd
+            .Where((_, indice) => valoresPorPunto[indice] is null)
+            .Select(punto => punto.Tag)
             .ToList();
-
-        var puntosExitosos = puntosResultado.Count(punto => punto.Exitosa);
-        var lecturaExitosa = conectado && puntosExitosos == puntosResultado.Count;
+        var lecturaExitosa = conectado && puntosFallidos.Count == 0;
 
         _logger.LogInformation(
             "Terminó la solicitud de armónicos: IdMedidor={IdMedidor}, Conectado={Conectado}, PuntosExitosos={PuntosExitosos}/{CantidadPuntos}, DuracionMs={DuracionMs}",
             idMedidor,
             conectado,
-            puntosExitosos,
-            puntosResultado.Count,
+            puntosBd.Count - puntosFallidos.Count,
+            puntosBd.Count,
             cronometro.ElapsedMilliseconds);
 
-        var puntosFallidos = string.Join(", ", puntosResultado.Where(punto => !punto.Exitosa).Select(punto => punto.Tag));
+        var puntosResultado = puntosBd
+            .Select((punto, indice) => new ArmonicosPuntoResult
+            {
+                IdGE = punto.IdGE,
+                Tag = punto.Tag,
+                Descripcion = punto.Descripcion,
+                Valores = valoresPorPunto[indice] ?? Array.Empty<float>()
+            })
+            .ToList();
 
         return new LecturaArmonicosResult
         {
-            IdMedidor = idMedidor,
-            IdGF = IdGFArmonicos,
             Conectado = conectado,
             LecturaExitosa = lecturaExitosa,
             Mensaje = !conectado
                 ? "No se pudo conectar con el medidor."
                 : lecturaExitosa
                     ? $"Se solicitaron los armónicos de {puntosResultado.Count} punto(s)."
-                    : $"El medidor conectó, pero no se obtuvieron los armónicos de: {puntosFallidos}.",
+                    : $"El medidor conectó, pero no se obtuvieron los armónicos de: {string.Join(", ", puntosFallidos)}.",
             Puntos = puntosResultado
         };
     }
+
+    /// <summary>Convierte el IdGE (1, 2 o 3) en la letra de la fase.</summary>
+    private static string LetraFase(int fase) => fase switch
+    {
+        1 => "A",
+        2 => "B",
+        3 => "C",
+        _ => fase.ToString()
+    };
 
     /// <summary>Convierte el valor que escribió la DLL en double; null si no hay valor o no es un número finito.</summary>
     private static double? ConvertirADouble(object? valor)

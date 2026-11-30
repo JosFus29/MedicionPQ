@@ -109,61 +109,62 @@ public class ConexionMedidorController : ControllerBase
 
     /// <summary>Conecta con el medidor y solicita los valores instantáneos (puntos activos con IdGF = 1, SolInstT).</summary>
     [HttpPost("instantaneos")]
-    [ProducesResponseType(typeof(LecturaGrupoMedidorResult), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(IReadOnlyList<LecturaPuntoResult>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    [ProducesResponseType(typeof(LecturaGrupoMedidorResult), StatusCodes.Status503ServiceUnavailable)]
+    [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
     public Task<IActionResult> SolicitarInstantaneos([FromBody] ConexionMedidorRequest request)
         => SolicitarGrupo(request, GrupoLectura.Instantaneos);
 
     /// <summary>Conecta con el medidor y solicita las variables 5 minutales (puntos activos con IdGF = 2, SolUV5M).</summary>
     [HttpPost("variables5min")]
-    [ProducesResponseType(typeof(LecturaGrupoMedidorResult), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(IReadOnlyList<LecturaPuntoResult>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    [ProducesResponseType(typeof(LecturaGrupoMedidorResult), StatusCodes.Status503ServiceUnavailable)]
+    [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
     public Task<IActionResult> SolicitarVariables5Min([FromBody] ConexionMedidorRequest request)
         => SolicitarGrupo(request, GrupoLectura.Variables5Min);
 
     /// <summary>Conecta con el medidor y solicita los consumos (puntos activos con IdGF = 3, SolConsumos).</summary>
     [HttpPost("consumos")]
-    [ProducesResponseType(typeof(LecturaGrupoMedidorResult), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(IReadOnlyList<LecturaPuntoResult>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    [ProducesResponseType(typeof(LecturaGrupoMedidorResult), StatusCodes.Status503ServiceUnavailable)]
+    [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
     public Task<IActionResult> SolicitarConsumos([FromBody] ConexionMedidorRequest request)
         => SolicitarGrupo(request, GrupoLectura.Consumos);
 
     /// <summary>Conecta con el medidor y solicita la calidad de la potencia (puntos activos con IdGF = 5, SolCalPot).</summary>
     [HttpPost("calidadpotencia")]
-    [ProducesResponseType(typeof(LecturaGrupoMedidorResult), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(IReadOnlyList<LecturaPuntoResult>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    [ProducesResponseType(typeof(LecturaGrupoMedidorResult), StatusCodes.Status503ServiceUnavailable)]
+    [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
     public Task<IActionResult> SolicitarCalidadPotencia([FromBody] ConexionMedidorRequest request)
         => SolicitarGrupo(request, GrupoLectura.CalidadPotencia);
 
     /// <summary>
-    /// Conecta con el medidor y solicita los armónicos de cada punto activo con IdGF = 6
-    /// (la fase es el IdGE del punto; SolArmonicos).
-    /// 200 si conectó y se obtuvieron todos los puntos, 404 si el medidor no existe y 503 en cualquier otro caso.
+    /// Conecta con el medidor y solicita solo los armónicos pedidos: la variable ("V" o "I") en las fases indicadas
+    /// (IdGE 1 = A, 2 = B, 3 = C), con SolArmonicos. Devuelve únicamente IdGE, Tag, Descripcion y los valores de la DLL.
+    /// 200 si conectó y se obtuvieron todos los puntos, 400 si la solicitud no es válida, 404 si el medidor no existe
+    /// y 503 en cualquier otro caso (con solo un mensaje).
     /// </summary>
     [HttpPost("armonicos")]
-    [ProducesResponseType(typeof(LecturaArmonicosResult), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(IReadOnlyList<ArmonicosPuntoResult>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    [ProducesResponseType(typeof(LecturaArmonicosResult), StatusCodes.Status503ServiceUnavailable)]
-    public async Task<IActionResult> SolicitarArmonicos([FromBody] ConexionMedidorRequest request)
+    [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<IActionResult> SolicitarArmonicos([FromBody] SolicitudArmonicosRequest request)
     {
         LecturaArmonicosResult resultado;
         try
@@ -176,21 +177,14 @@ public class ConexionMedidorController : ControllerBase
         }
         catch (Exception ex) when (ex is PuertoOcupadoException or InvalidOperationException)
         {
-            // Puerto ocupado, sin puntos activos, IdGE fuera de 1-3 o direcciones incompatibles con la DLL.
-            return StatusCode(StatusCodes.Status503ServiceUnavailable, new LecturaArmonicosResult
-            {
-                IdMedidor = request.IdMedidor,
-                IdGF = 6,
-                Conectado = false,
-                LecturaExitosa = false,
-                Mensaje = ex.Message
-            });
+            // Puerto ocupado, alguna fase pedida sin punto activo o direcciones incompatibles con la DLL.
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new { mensaje = ex.Message });
         }
 
         if (!resultado.Conectado || !resultado.LecturaExitosa)
-            return StatusCode(StatusCodes.Status503ServiceUnavailable, resultado);
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new { mensaje = resultado.Mensaje });
 
-        return Ok(resultado);
+        return Ok(resultado.Puntos);
     }
 
     /// <summary>
@@ -236,8 +230,8 @@ public class ConexionMedidorController : ControllerBase
     }
 
     /// <summary>
-    /// Lógica común de las lecturas por grupo: 200 si conectó y la DLL confirmó la lectura,
-    /// 404 si el medidor no existe y 503 en cualquier otro caso (con el cuerpo de resultado).
+    /// Lógica común de las lecturas por grupo: 200 con solo los puntos (IdGE, Tag, Descripcion, Valor) si conectó
+    /// y la DLL confirmó la lectura, 404 si el medidor no existe y 503 en cualquier otro caso (con solo un mensaje).
     /// </summary>
     private async Task<IActionResult> SolicitarGrupo(ConexionMedidorRequest request, GrupoLectura grupo)
     {
@@ -253,19 +247,12 @@ public class ConexionMedidorController : ControllerBase
         catch (Exception ex) when (ex is PuertoOcupadoException or InvalidOperationException)
         {
             // Puerto ocupado, grupo sin puntos activos o direcciones incompatibles con el DTO de la DLL.
-            return StatusCode(StatusCodes.Status503ServiceUnavailable, new LecturaGrupoMedidorResult
-            {
-                IdMedidor = request.IdMedidor,
-                IdGF = (int)grupo,
-                Conectado = false,
-                LecturaExitosa = false,
-                Mensaje = ex.Message
-            });
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new { mensaje = ex.Message });
         }
 
         if (!resultado.Conectado || !resultado.LecturaExitosa)
-            return StatusCode(StatusCodes.Status503ServiceUnavailable, resultado);
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new { mensaje = resultado.Mensaje });
 
-        return Ok(resultado);
+        return Ok(resultado.Puntos);
     }
 }

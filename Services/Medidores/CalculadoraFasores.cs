@@ -35,6 +35,15 @@ public static class CalculadoraFasores
         (3, "PC", "PRC", "FPC", "VC", "IC", 240)
     ];
 
+    /// <summary>Convierte el número de fase (1, 2 o 3) en su letra.</summary>
+    private static string LetraFase(int fase) => fase switch
+    {
+        1 => "A",
+        2 => "B",
+        3 => "C",
+        _ => fase.ToString()
+    };
+
     /// <summary>Los 15 Tags que se leen, en orden A, B, C (P, PR, FP, V, I de cada fase).</summary>
     public static IReadOnlyList<string> TagsRequeridos { get; } =
         Fases.SelectMany(f => new[] { f.TagPotenciaActiva, f.TagPotenciaReactiva, f.TagFactorPotencia, f.TagVoltaje, f.TagCorriente })
@@ -56,7 +65,7 @@ public static class CalculadoraFasores
         double? corriente)
     {
         var definicion = Fases.Single(f => f.Fase == fase);
-        var nombreFase = ArmonicosPuntoResult.LetraFase(fase);
+        var nombreFase = LetraFase(fase);
         double? factorPotencia = factorPotenciaLeido is { } fpLeido
             ? Math.Clamp(fpLeido, -1.0, 1.0)
             : null;

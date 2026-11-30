@@ -158,11 +158,22 @@ Todas estas rutas funcionan igual: el frontend solo manda `idMedidor`, la API ca
 }
 ```
 
-Para cada punto, la API copia `Tag`, `DirCCEC` a `PuntoIODto.DirComsCEC` y `DirMB` a `PuntoIODto.DirModbus`. La DLL escribe el valor recibido en `PuntoIODto.Valor`; la respuesta incluye cada punto con ese valor.
+Para cada punto, la API copia `Tag`, `DirCCEC` a `PuntoIODto.DirComsCEC` y `DirMB` a `PuntoIODto.DirModbus`. La DLL escribe el valor recibido en `PuntoIODto.Valor`. Siempre se pide el grupo completo; los puntos inactivos no se piden ni aparecen en la respuesta.
 
-La respuesta contiene `idMedidor`, `idGF`, `conectado`, `lecturaExitosa`, `mensaje` y `puntos`. Cada elemento de `puntos` contiene `idPunto`, `tag`, `dirCCEC`, `dirModbus` y `valor`. Los puntos y sus direcciones son los que estén guardados en la base de datos para ese `IdGF` con `Edo = 1`; los puntos inactivos no se piden ni aparecen en la respuesta.
+Respuesta `200`: un arreglo con solo los datos para mostrar de cada punto, en el orden de sus direcciones:
 
-Ejemplo de llamada desde el frontend. Si la API devuelve `503`, el cuerpo sigue teniendo información útil, por ejemplo si alcanzó a conectar o qué mensaje mostrar:
+```json
+[
+  { "idGE": 1, "tag": "VA", "descripcion": "Voltaje fase A", "valor": 127.3 },
+  { "idGE": 1, "tag": "IA", "descripcion": "Corriente fase A", "valor": 4.8 }
+]
+```
+
+`idGE` es el grupo eléctrico del punto (en puntos por fase: `1` = A, `2` = B, `3` = C), `descripcion` viene de `PuntosIO.Descripcion` y `valor` es lo que escribió la DLL (`null` si no devolvió valor).
+
+Si algo falla, la respuesta trae solo `{ "mensaje": "..." }`.
+
+Ejemplo de llamada desde el frontend:
 
 ```js
 // ruta: "instantaneos", "variables5min", "consumos" o "calidadpotencia"
@@ -182,7 +193,7 @@ async function solicitarGrupo(apiUrl, token, ruta, idMedidor) {
     throw new Error(resultado.mensaje ?? `Error HTTP ${respuesta.status}`);
   }
 
-  return resultado; // resultado.puntos contiene los valores leídos
+  return resultado; // arreglo de { idGE, tag, descripcion, valor }
 }
 ```
 
@@ -190,42 +201,44 @@ La operación completa (conexión y solicitud) se mantiene serializada para evit
 
 ## Solicitar armónicos
 
-`POST /api/ConexionMedidor/armonicos` lee los armónicos en una sola conexión. Recibe el mismo cuerpo que las lecturas por grupo:
-
-```json
-{
-  "idMedidor": 1
-}
-```
-
-La API carga de `PuntosIO` los registros activos (`Edo = 1`) con `IdGF = 6` y envía **cada uno** a la DLL como `PuntoIODto` (`Tag`, `DirCCEC` → `DirComsCEC`, `DirMB` → `DirModbus`), junto con la fase, que es el `IdGE` del punto (`1` = A, `2` = B, `3` = C). Por cada punto llama a `SolArmonicos(medidor, fase, punto)`, que devuelve un arreglo de valores (la DLL pide 30 por punto). Puede haber varios puntos por fase: por ejemplo `ARM_VA` (voltaje) y `ARM_IA` (corriente) con `IdGE = 1`. Los puntos inactivos no se piden ni aparecen en la respuesta.
-
-La DLL decide qué solicitar a partir del `Tag`, que debe ser `ARM_VA`, `ARM_VB`, `ARM_VC`, `ARM_IA`, `ARM_IB` o `ARM_IC`; con otro `Tag` la DLL no lee nada y el punto aparece con `exitosa: false`.
+`POST /api/ConexionMedidor/armonicos` lee, en una sola conexión, **solo** los armónicos que pide el front: una variable (voltaje o corriente) en las fases indicadas.
 
 ```json
 {
   "idMedidor": 1,
-  "idGF": 6,
-  "conectado": true,
-  "lecturaExitosa": true,
-  "mensaje": "Se solicitaron los armónicos de 6 punto(s).",
-  "puntos": [
-    {
-      "fase": 1,
-      "nombreFase": "A",
-      "tipo": "V",
-      "idPunto": 91,
-      "tag": "ARM_VA",
-      "dirCCEC": 0,
-      "dirModbus": 40127,
-      "exitosa": true,
-      "valores": [100.0, 2.3, 0.8]
-    }
-  ]
+  "variable": "I",
+  "fases": [1, 2]
 }
 ```
 
-`puntos` viene ordenado por fase (A, B, C) y, dentro de cada fase, voltaje (`tipo: "V"`) antes que corriente (`tipo: "I"`). `valores` conserva el orden en que la DLL entrega los armónicos. Si un punto falla, la lectura de los demás continúa; ese punto aparece con `exitosa: false` y `valores: []`, y la respuesta es `503` con `lecturaExitosa: false` y un `mensaje` con los `Tag` que fallaron. También responde `503` si no se pudo conectar, no hay puntos activos con `IdGF = 6`, algún punto tiene un `IdGE` distinto de 1, 2 o 3, el puerto estuvo ocupado más de 30 s o alguna dirección no cabe en el `ushort` de la DLL. Si el medidor no existe responde `404`.
+| Campo | Valores |
+|---|---|
+| `variable` | `"V"` (voltaje, Tags `ARM_V*`) o `"I"` (corriente, Tags `ARM_I*`) |
+| `fases` | `IdGE` de las fases: `1` = A, `2` = B, `3` = C. Al menos una y sin repetir |
+
+Si `variable` o `fases` no cumplen esto, responde `400`.
+
+La API carga de `PuntosIO` solo los registros activos (`Edo = 1`) con `IdGF = 6`, cuyo `Tag` empieza con `ARM_V` o `ARM_I` según la variable y cuyo `IdGE` está en `fases`. Envía cada uno a la DLL como `PuntoIODto` (`Tag`, `DirCCEC` → `DirComsCEC`, `DirMB` → `DirModbus`) con su `IdGE` como fase, mediante `SolArmonicos(medidor, fase, punto)`. La DLL decide qué leer a partir del `Tag` (`ARM_VA`, `ARM_VB`, `ARM_VC`, `ARM_IA`, `ARM_IB` o `ARM_IC`).
+
+Respuesta `200`: un arreglo con solo los puntos pedidos, ordenado por `idGE`:
+
+```json
+[
+  { "idGE": 1, "tag": "ARM_IA", "descripcion": "Armónicos de corriente fase A", "valores": [100.0, 2.3, 0.8] },
+  { "idGE": 2, "tag": "ARM_IB", "descripcion": "Armónicos de corriente fase B", "valores": [100.0, 1.9, 0.6] }
+]
+```
+
+`idGE` identifica la fase, `descripcion` viene de `PuntosIO.Descripcion` y `valores` conserva el orden en que la DLL entrega los armónicos.
+
+Si algo falla, la respuesta trae solo un mensaje:
+
+```json
+{ "mensaje": "No hay punto activo de armónicos (ARM_I*, IdGF = 6) para la(s) fase(s): C (IdGE = 3)." }
+```
+
+- `404`: el medidor no existe.
+- `503`: no se pudo conectar, alguno de los puntos no devolvió valores (el mensaje dice qué `Tag`), alguna fase pedida no tiene punto activo para esa variable (en ese caso no se llama a la DLL), el puerto estuvo ocupado más de 30 s o alguna dirección no cabe en el `ushort` de la DLL.
 
 ## Solicitar fasores
 

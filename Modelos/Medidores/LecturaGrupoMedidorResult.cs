@@ -1,8 +1,9 @@
 namespace MedicionPQ.Modelos.Medidores;
 
 /// <summary>
-/// Resultado de pedir al medidor los valores de un grupo de PuntosIO
+/// Resultado interno de pedir al medidor los valores de un grupo de PuntosIO
 /// (instantáneos, variables 5 minutales, consumos o calidad de la potencia).
+/// Al front solo se le envía <see cref="Puntos"/> cuando todo salió bien; si algo falla, solo <see cref="Mensaje"/>.
 /// </summary>
 public sealed class LecturaGrupoMedidorResult
 {
@@ -25,20 +26,17 @@ public sealed class LecturaGrupoMedidorResult
     public IReadOnlyList<LecturaPuntoResult> Puntos { get; init; } = Array.Empty<LecturaPuntoResult>();
 }
 
-/// <summary>Valor obtenido del medidor para un punto de entrada/salida.</summary>
+/// <summary>Valor obtenido del medidor para un punto de entrada/salida; es lo que recibe el front.</summary>
 public sealed class LecturaPuntoResult
 {
-    /// <summary>Clave primaria del registro PuntosIO.</summary>
-    public int IdPunto { get; init; }
+    /// <summary>Grupo eléctrico del punto (en puntos por fase: 1 = A, 2 = B, 3 = C).</summary>
+    public int IdGE { get; init; }
 
     /// <summary>Etiqueta del punto.</summary>
     public string Tag { get; init; } = string.Empty;
 
-    /// <summary>Dirección CEC configurada en la base de datos.</summary>
-    public int DirCCEC { get; init; }
-
-    /// <summary>Dirección Modbus configurada en la base de datos.</summary>
-    public int DirModbus { get; init; }
+    /// <summary>Descripción del punto en PuntosIO.</summary>
+    public string Descripcion { get; init; } = string.Empty;
 
     /// <summary>Valor recibido del medidor; queda null si la DLL no devolvió un valor.</summary>
     public object? Valor { get; init; }

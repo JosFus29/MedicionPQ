@@ -28,12 +28,12 @@ public interface IConexionMedidorService
     Task<LecturaGrupoMedidorResult> SolicitarGrupoAsync(ConexionMedidorRequest request, GrupoLectura grupo);
 
     /// <summary>
-    /// Conecta con el medidor y solicita los armónicos: envía a la DLL cada punto activo de PuntosIO con
-    /// IdGF = 6 y usa su IdGE como fase (1 = A, 2 = B, 3 = C).
+    /// Conecta con el medidor y solicita solo los armónicos pedidos: los puntos activos de PuntosIO con
+    /// IdGF = 6 de la variable indicada (ARM_V* o ARM_I*) y con IdGE en las fases indicadas (1 = A, 2 = B, 3 = C).
     /// </summary>
-    /// <param name="request">Identificador del medidor que se consultará.</param>
+    /// <param name="request">Medidor, variable (V o I) y fases que se consultarán.</param>
     /// <returns>Estado de conexión y los armónicos obtenidos por punto.</returns>
-    Task<LecturaArmonicosResult> SolicitarArmonicosAsync(ConexionMedidorRequest request);
+    Task<LecturaArmonicosResult> SolicitarArmonicosAsync(SolicitudArmonicosRequest request);
 
     /// <summary>
     /// Conecta con el medidor, lee en vivo (SolInstT) todos los instantáneos (IdGF = 1), toma de ellos
