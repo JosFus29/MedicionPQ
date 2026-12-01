@@ -5,10 +5,13 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace MedicionPQ.Controllers;
 
-/// <summary>Expone la operación de conexión serial con un medidor.</summary>
+/// <summary>
+/// Expone la conexión en línea con un medidor (conectar, sincronizar y lecturas).
+/// Disponible para cualquier usuario autenticado (SuperAdministrador, Administrador o Usuario).
+/// </summary>
 [ApiController]
 [Route("api/[controller]")]
-[Authorize(Roles = "SuperAdministrador,Administrador")]
+[Authorize]
 public class ConexionMedidorController : ControllerBase
 {
     private readonly IConexionMedidorService _servicio;
@@ -24,7 +27,6 @@ public class ConexionMedidorController : ControllerBase
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
     public async Task<IActionResult> Conectar(
@@ -67,7 +69,6 @@ public class ConexionMedidorController : ControllerBase
     [ProducesResponseType(typeof(SincronizacionMedidorResult), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(SincronizacionMedidorResult), StatusCodes.Status503ServiceUnavailable)]
     public async Task<IActionResult> Sincronizar([FromBody] ConexionMedidorRequest request)
@@ -112,7 +113,6 @@ public class ConexionMedidorController : ControllerBase
     [ProducesResponseType(typeof(IReadOnlyList<LecturaPuntoResult>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
     public Task<IActionResult> SolicitarInstantaneos([FromBody] ConexionMedidorRequest request)
@@ -123,7 +123,6 @@ public class ConexionMedidorController : ControllerBase
     [ProducesResponseType(typeof(IReadOnlyList<LecturaPuntoResult>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
     public Task<IActionResult> SolicitarVariables5Min([FromBody] ConexionMedidorRequest request)
@@ -134,7 +133,6 @@ public class ConexionMedidorController : ControllerBase
     [ProducesResponseType(typeof(IReadOnlyList<LecturaPuntoResult>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
     public Task<IActionResult> SolicitarConsumos([FromBody] ConexionMedidorRequest request)
@@ -145,7 +143,6 @@ public class ConexionMedidorController : ControllerBase
     [ProducesResponseType(typeof(IReadOnlyList<LecturaPuntoResult>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
     public Task<IActionResult> SolicitarCalidadPotencia([FromBody] ConexionMedidorRequest request)
@@ -161,7 +158,6 @@ public class ConexionMedidorController : ControllerBase
     [ProducesResponseType(typeof(IReadOnlyList<ArmonicosPuntoResult>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
     public async Task<IActionResult> SolicitarArmonicos([FromBody] SolicitudArmonicosRequest request)
@@ -196,7 +192,6 @@ public class ConexionMedidorController : ControllerBase
     [ProducesResponseType(typeof(LecturaFasoresResult), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(LecturaFasoresResult), StatusCodes.Status503ServiceUnavailable)]
     public async Task<IActionResult> SolicitarFasores([FromBody] ConexionMedidorRequest request)

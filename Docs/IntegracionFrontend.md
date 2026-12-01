@@ -23,7 +23,8 @@ Usa HTTPS desde el navegador y confía el certificado local de desarrollo de .NE
    ```
 
 2. Guarda el campo `token` de la respuesta y envíalo como `Authorization: Bearer <token>` en las rutas protegidas.
-3. Tanto la consulta como la conexión requieren rol `Administrador` o `SuperAdministrador`.
+3. Todas las rutas de `/api/ConexionMedidor` (conectar, sincronizar y lecturas en línea) están disponibles para cualquier usuario autenticado: `SuperAdministrador`, `Administrador` o `Usuario`.
+4. `GET /api/MedidoresQP` sigue requiriendo rol `Administrador` o `SuperAdministrador`. Para que un `Usuario` elija el medidor, el frontend puede usar `GET /api/ControladorRF`, que está abierto a cualquier usuario autenticado y trae los medidores de cada controlador en la propiedad `medidores`.
 
 ## Mostrar medidores para seleccionar
 
@@ -74,7 +75,6 @@ Respuestas principales:
 - `200 OK`: `{"conectado":true,"mensaje":"Conexión establecida."}`
 - `400 Bad Request`: solicitud o datos de dirección inválidos.
 - `401 Unauthorized`: falta el token o expiró.
-- `403 Forbidden`: el usuario no tiene el rol requerido.
 - `404 Not Found`: no existe ese `idMedidor`.
 - `503 Service Unavailable`: la DLL no consiguió establecer comunicación con el medidor, lanzó una excepción al conectar, el `dirRed` del medidor no cabe en el `ushort` de la DLL, o el puerto estuvo ocupado por otra solicitud más de 30 s (en ese caso conviene reintentar).
 

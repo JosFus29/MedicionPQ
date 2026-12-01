@@ -66,6 +66,7 @@ La serialización JSON usa camel case para propiedades PascalCase (por ejemplo `
 | `PUT /api/ControladorRF/{id}` | Administrador | Actualiza los datos de un controlador RF. |
 | `POST /api/MedidoresQP` | Administrador | Registra un medidor asociado a un controlador RF. |
 | `PUT /api/MedidoresQP/{id}` | Administrador | Actualiza todos los campos editables de un medidor. |
+| `POST /api/ConexionMedidor/...` | Usuario autenticado | Conexión en línea con el medidor: `conectar`, `sincronizar`, `instantaneos`, `variables5min`, `consumos`, `calidadpotencia`, `armonicos` y `fasores` (ver `Docs/IntegracionFrontend.md`). |
 | `GET /api/EventosConfig` | Usuario autenticado | Lista los eventos configurados. |
 | `GET /api/EventosConfig/{id}` | Usuario autenticado | Consulta el detalle de un evento. |
 | `POST /api/EventosConfig` | Administrador | Agrega un evento y devuelve `201`. |
