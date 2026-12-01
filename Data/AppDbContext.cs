@@ -78,7 +78,7 @@ public class AppDbContext : DbContext
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<Usuario>()
-            .ToTable("Usuario", table => table.HasCheckConstraint("CK_Usuario_Rol", "[rol] IN (1, 2, 5)"));
+            .ToTable("Usuario", table => table.HasCheckConstraint("CK_Usuario_Rol", "[rol] IN (1, 2, 3)"));
 
         // La tabla identifica cada registro combinando medidor, controlador, evento y fecha.
         modelBuilder.Entity<EventosReg>()

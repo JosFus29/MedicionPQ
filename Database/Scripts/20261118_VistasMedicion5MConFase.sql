@@ -20,6 +20,9 @@
   - No modifica datos. Se puede ejecutar varias veces. Al final muestra qué hizo con cada vista.
 
   vw_Medicion5M_EnergiaHora no se toca (ver 20261028_VistaEnergiaHora.sql).
+
+  Si vw_Medicion5M_PromedioHora ya tenía "fase", este script no la toca: para corregir su cálculo
+  de hora (intervalo de 1 a 288) ejecuta 20261201_CorregirHoraIntervalo.sql.
 */
 USE MedicionQP;
 GO
@@ -41,7 +44,7 @@ AS
         idVar5M,
         fecha,
         fase,        -- 1 = A, 2 = B, 3 = C
-        intervalo,   -- 0 a 287
+        intervalo,   -- 1 a 288
         valor
     FROM dbo.Medicion5M;');
     INSERT INTO #VistasActualizadas VALUES ('vw_Medicion5M');
@@ -58,10 +61,10 @@ AS
         idVar5M,
         fecha,
         fase,
-        (intervalo / 12)   AS hora,     -- 0 a 23
-        AVG(valor)         AS valorPromedio
+        ((intervalo - 1) / 12) AS hora,     -- 0 a 23 (intervalo va de 1 a 288)
+        AVG(valor)             AS valorPromedio
     FROM dbo.Medicion5M
-    GROUP BY idMedidor, idVar5M, fecha, fase, (intervalo / 12);');
+    GROUP BY idMedidor, idVar5M, fecha, fase, ((intervalo - 1) / 12);');
     INSERT INTO #VistasActualizadas VALUES ('vw_Medicion5M_PromedioHora');
 END
 GO

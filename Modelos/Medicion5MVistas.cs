@@ -15,7 +15,7 @@ public class Medicion5MView
     public DateOnly fecha { get; set; }
     /// <summary>Fase: 1 A, 2 B o 3 C.</summary>
     public short fase { get; set; }
-    /// <summary>Índice de intervalo entre 0 y 287.</summary>
+    /// <summary>Índice de intervalo entre 1 y 288 (1 = 00:00-00:05, 288 = 23:55-24:00).</summary>
     public short intervalo { get; set; }
     /// <summary>Valor registrado, si existe.</summary>
     public double? valor { get; set; }

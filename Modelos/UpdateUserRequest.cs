@@ -25,7 +25,7 @@ public class UpdateUserRequest
     /// </summary>
     public string? NombreCompleto { get; set; }
 
-    /// <summary>Rol: 5 para SuperAdministrador, 1 para Administrador o 2 para Usuario.</summary>
+    /// <summary>Rol: 3 para SuperAdministrador, 1 para Administrador o 2 para Usuario.</summary>
     [EnumDataType(typeof(Usuario.TipoRol))]
     public Usuario.TipoRol Rol { get; set; } = Usuario.TipoRol.Usuario;
 
