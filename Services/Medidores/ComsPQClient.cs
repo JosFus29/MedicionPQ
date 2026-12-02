@@ -11,9 +11,31 @@ namespace MedicionPQ.Services.Medidores;
 /// Mantiene una instancia de ComsPQService para reutilizar el transporte serial entre solicitudes.
 /// La DLL abre y opera el puerto; esta clase solo le pasa configuración y medidores.
 /// </summary>
+/// <remarks>
+/// <para><b>Configuración en vivo.</b> ProtocoloConfig.json y TransporteConfig.json se pueden cambiar sin reiniciar la API,
+/// con PUT /api/ConfiguracionComs/... o editando los archivos. Cada operación con el medidor (Conectar, Sincronizar
+/// y las solicitudes Sol*) obtiene primero el turno exclusivo del puerto y, ya dentro de él, llama a
+/// <see cref="AplicarConfiguracionSiCambio"/>: relee los dos archivos y, si su contenido es distinto del que tiene
+/// aplicado la DLL, se lo aplica antes de hablar con el medidor. Por estar dentro del turno, nunca cambia el puerto
+/// a la mitad de una lectura.</para>
+/// <para>Cómo se aplica (comportamiento revisado en el código decompilado de ComsPQLibrary):</para>
+/// <list type="bullet">
+/// <item><description>Cambió ProtocoloConfig: <c>CambiarProtocolo(cfg, parametros)</c>. La DLL finaliza el protocolo
+/// anterior (cierra el COM y detiene sus tareas) y crea transporte y protocolo nuevos con los dos archivos.</description></item>
+/// <item><description>Solo cambió SerialParams: <c>ActParamsTransporte(parametros)</c>. La DLL cierra el COM, aplica los
+/// parámetros y lo vuelve a abrir.</description></item>
+/// <item><description>Solo cambió EthernetParams: no se llama a la DLL, porque hoy solo se usa transporte serial.</description></item>
+/// </list>
+/// <para>Si un archivo no se puede leer o no es válido, no se toca la DLL y se lanza
+/// <see cref="ConfiguracionComsException"/> (503 en los controladores). Si la DLL lanza una excepción al aplicar,
+/// tampoco se marca como aplicada, así que la siguiente operación lo vuelve a intentar.
+/// Ojo: la DLL atrapa los errores al abrir el COM (por ejemplo, un COM que no existe) y solo los publica por
+/// ErrorComsEvent; esos errores aparecen en el log y la operación termina con Conectar = false.</para>
+/// </remarks>
 public sealed class ComsPQClient
 {
     private readonly ServicioComs _servicioComs;
+    private readonly JsonStore _jsonStore;
     private readonly ILogger<ComsPQClient> _logger;
     private readonly SemaphoreSlim _semaforo = new(1, 1);
 
@@ -23,59 +45,51 @@ public sealed class ComsPQClient
     /// </summary>
     private static readonly TimeSpan EsperaMaximaPuerto = TimeSpan.FromSeconds(30);
 
-    /// <summary>Indica si la configuración JSON activa el envío por radiofrecuencia.</summary>
-    public bool UsarRF { get; }
+    // Huellas (JSON serializado) de la configuración que tiene aplicada la DLL. Se comparan con las de los
+    // archivos para saber si cambiaron. Solo se leen y escriben dentro del turno del puerto (_semaforo).
+    private string _huellaProtocolo;
+    private string _huellaSerial;
+    private string _huellaEthernet;
 
-    /// <summary>Construye una sola instancia de comunicación con la configuración de los JSON.</summary>
+    /// <summary>
+    /// Indica si la configuración aplicada a la DLL activa el envío por radiofrecuencia.
+    /// Se actualiza cuando se aplica un ProtocoloConfig.json nuevo; hoy solo se usa en los logs.
+    /// </summary>
+    public bool UsarRF { get; private set; }
+
+    /// <summary>
+    /// Construye una sola instancia de comunicación con la configuración de los JSON.
+    /// Si los archivos no son válidos, la API no arranca.
+    /// </summary>
     public ComsPQClient(JsonStore jsonStore, ILogger<ComsPQClient> logger)
     {
+        _jsonStore = jsonStore;
         _logger = logger;
 
-        var protocoloOrigen = jsonStore.CargarProtocolo();
+        // CargarProtocolo/CargarTransporte validan los modelos; entre otras reglas, TipoTransporte debe ser 1 (serial).
+        var protocolo = jsonStore.CargarProtocolo();
         var transporte = jsonStore.CargarTransporte();
 
-        if (protocoloOrigen.TipoTransporte != 1)
-        {
-            throw new InvalidOperationException(
-                "Por ahora solo está habilitado el puerto serial. Configura TipoTransporte = 1 en ProtocoloConfig.json.");
-        }
-
-        UsarRF = protocoloOrigen.UsarRF;
-
-        var protocolo = new ComsProtocoloConfig
-        {
-            Id = protocoloOrigen.Id,
-            TipoTransporte = protocoloOrigen.TipoTransporte,
-            DataPacker = protocoloOrigen.DataPacker,
-            UsarRF = protocoloOrigen.UsarRF,
-            PubTramasRxTx = protocoloOrigen.PubTramasRxTx
-        };
-
-        var parametros = new[]
-        {
-            new ParametroComs { Name = "COM", Valor = transporte.SerialParams.COM },
-            new ParametroComs { Name = "BaudRate", Valor = transporte.SerialParams.BaudRate },
-            new ParametroComs { Name = "Parity", Valor = transporte.SerialParams.Paridad },
-            new ParametroComs { Name = "DataBits", Valor = transporte.SerialParams.BitsDatos },
-            new ParametroComs { Name = "StopBits", Valor = transporte.SerialParams.BitsParo },
-            new ParametroComs { Name = "Timeout", Valor = transporte.SerialParams.Timeout }
-        };
+        UsarRF = protocolo.UsarRF;
 
         _logger.LogInformation(
-            "Creando cliente serial: COM={COM}, BaudRate={BaudRate}, Parity={Parity}, DataBits={DataBits}, StopBits={StopBits}, Timeout={Timeout}, UsarRF={UsarRF}",
+            "Creando cliente serial: COM={COM}, BaudRate={BaudRate}, Parity={Parity}, DataBits={DataBits}, StopBits={StopBits}, Timeout={Timeout}, Protocolo={IdProtocolo}, DataPacker={DataPacker}, UsarRF={UsarRF}, TimeoutRx={TimeoutRx}",
             transporte.SerialParams.COM,
             transporte.SerialParams.BaudRate,
             transporte.SerialParams.Paridad,
             transporte.SerialParams.BitsDatos,
             transporte.SerialParams.BitsParo,
             transporte.SerialParams.Timeout,
-            UsarRF);
+            protocolo.Id,
+            protocolo.DataPacker,
+            UsarRF,
+            protocolo.TimeoutRx);
 
         // La DLL configura y abre el transporte al construir ComsPQService.
         // Capturamos excepciones que puedan escapar durante esa inicialización.
         try
         {
-            _servicioComs = new ServicioComs(protocolo, parametros);
+            _servicioComs = new ServicioComs(CrearProtocoloDll(protocolo), CrearParametrosSerial(transporte.SerialParams));
         }
         catch (Exception ex)
         {
@@ -87,10 +101,127 @@ public sealed class ComsPQClient
             throw;
         }
 
+        _huellaProtocolo = Huella(protocolo);
+        _huellaSerial = Huella(transporte.SerialParams);
+        _huellaEthernet = Huella(transporte.EthernetParams);
+
         // Los eventos permiten registrar excepciones que la DLL captura internamente.
+        // Son eventos de ComsPQService: siguen enganchados aunque CambiarProtocolo recree el protocolo interno.
         _servicioComs.ErrorComsEvent += RegistrarErrorComs;
         _servicioComs.TramasTxRxEvent += trama =>
             _logger.LogInformation("Trama de comunicación: {Trama}", trama);
+    }
+
+    /// <summary>Convierte el modelo de ProtocoloConfig.json al ProtocoloConfig de la DLL.</summary>
+    private static ComsProtocoloConfig CrearProtocoloDll(ProtocoloConfig protocolo) => new()
+    {
+        Id = protocolo.Id,
+        TipoTransporte = protocolo.TipoTransporte,
+        DataPacker = protocolo.DataPacker,
+        UsarRF = protocolo.UsarRF,
+        PubTramasRxTx = protocolo.PubTramasRxTx,
+        TimeoutRx = protocolo.TimeoutRx
+    };
+
+    /// <summary>
+    /// Convierte SerialParams a los ParamT que entiende el transporte serial de la DLL.
+    /// Los nombres (COM, BaudRate, Parity, DataBits, StopBits, Timeout) son los que busca TSerial.ActParametros.
+    /// </summary>
+    private static ParametroComs[] CrearParametrosSerial(SerialParams serial) =>
+    [
+        new ParametroComs { Name = "COM", Valor = serial.COM },
+        new ParametroComs { Name = "BaudRate", Valor = serial.BaudRate },
+        new ParametroComs { Name = "Parity", Valor = serial.Paridad },
+        new ParametroComs { Name = "DataBits", Valor = serial.BitsDatos },
+        new ParametroComs { Name = "StopBits", Valor = serial.BitsParo },
+        new ParametroComs { Name = "Timeout", Valor = serial.Timeout }
+    ];
+
+    /// <summary>Representación comparable de una configuración: su JSON (las propiedades salen siempre en el mismo orden).</summary>
+    private static string Huella<T>(T configuracion) => System.Text.Json.JsonSerializer.Serialize(configuracion);
+
+    /// <summary>
+    /// Relee ProtocoloConfig.json y TransporteConfig.json y, si cambiaron respecto a lo que tiene la DLL,
+    /// se lo aplica. Debe llamarse solo con el turno del puerto tomado (ver <see cref="EsperarTurnoAsync"/>).
+    /// </summary>
+    /// <exception cref="ConfiguracionComsException">
+    /// Si un archivo no se puede leer, no es válido o la DLL lanza una excepción al aplicarlo.
+    /// </exception>
+    private void AplicarConfiguracionSiCambio(string operacion)
+    {
+        ProtocoloConfig protocolo;
+        TransporteConfig transporte;
+        try
+        {
+            protocolo = _jsonStore.CargarProtocolo();
+            transporte = _jsonStore.CargarTransporte();
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            // IOException incluye FileNotFoundException y el archivo bloqueado por otro programa.
+            _logger.LogError(
+                ex,
+                "No se pudo leer la configuración de comunicación antes de {Operacion}; no se habló con el medidor.",
+                operacion);
+            throw new ConfiguracionComsException(
+                $"La configuración de comunicación no es válida; corrígela antes de volver a intentar. {ex.Message}", ex);
+        }
+
+        var huellaProtocolo = Huella(protocolo);
+        var huellaSerial = Huella(transporte.SerialParams);
+        var huellaEthernet = Huella(transporte.EthernetParams);
+
+        var cambioProtocolo = huellaProtocolo != _huellaProtocolo;
+        var cambioSerial = huellaSerial != _huellaSerial;
+        var cambioEthernet = huellaEthernet != _huellaEthernet;
+
+        if (!cambioProtocolo && !cambioSerial && !cambioEthernet)
+            return;
+
+        _logger.LogInformation(
+            "Cambió la configuración de comunicación; se aplicará antes de {Operacion}. CambioProtocolo={CambioProtocolo}, CambioSerial={CambioSerial}, CambioEthernet={CambioEthernet}, Protocolo={Protocolo}, Serial={Serial}",
+            operacion,
+            cambioProtocolo,
+            cambioSerial,
+            cambioEthernet,
+            huellaProtocolo,
+            huellaSerial);
+
+        try
+        {
+            if (cambioProtocolo)
+            {
+                // Recrea protocolo y transporte; incluye los SerialParams actuales aunque no hayan cambiado.
+                _servicioComs.CambiarProtocolo(CrearProtocoloDll(protocolo), CrearParametrosSerial(transporte.SerialParams));
+            }
+            else if (cambioSerial)
+            {
+                // Solo reconfigura el puerto: la DLL lo cierra, aplica los parámetros y lo vuelve a abrir.
+                _servicioComs.ActParamsTransporte(CrearParametrosSerial(transporte.SerialParams));
+            }
+            else
+            {
+                _logger.LogInformation(
+                    "Solo cambió EthernetParams; no se envía a la DLL mientras TipoTransporte = 1 (serial).");
+            }
+        }
+        catch (Exception ex)
+        {
+            // Las huellas no se actualizan: la siguiente operación vuelve a intentar aplicar la configuración.
+            _logger.LogError(
+                ex,
+                "La DLL lanzó una excepción al aplicar la configuración nueva antes de {Operacion}.",
+                operacion);
+            throw new ConfiguracionComsException(
+                "La DLL no pudo aplicar la nueva configuración de comunicación; revisa el log y los valores guardados.", ex);
+        }
+
+        _huellaProtocolo = huellaProtocolo;
+        _huellaSerial = huellaSerial;
+        _huellaEthernet = huellaEthernet;
+        UsarRF = protocolo.UsarRF;
+
+        _logger.LogInformation("Configuración de comunicación aplicada a la DLL antes de {Operacion}.", operacion);
     }
 
     /// <summary>Registra las excepciones que ComsPQLibrary publica mediante ErrorComsEvent.</summary>
@@ -106,8 +237,10 @@ public sealed class ComsPQClient
     }
 
     /// <summary>
-    /// Espera el turno exclusivo del puerto como máximo <see cref="EsperaMaximaPuerto"/>.
-    /// Si no lo obtiene, lanza <see cref="PuertoOcupadoException"/>; quien lo obtiene debe liberar el semáforo.
+    /// Espera el turno exclusivo del puerto como máximo <see cref="EsperaMaximaPuerto"/> y, ya con el turno,
+    /// aplica la configuración JSON si cambió (<see cref="AplicarConfiguracionSiCambio"/>).
+    /// Si no obtiene el turno, lanza <see cref="PuertoOcupadoException"/>. Si la configuración falla, libera el turno
+    /// y lanza <see cref="ConfiguracionComsException"/>. Si termina sin excepción, quien llamó debe liberar el semáforo.
     /// </summary>
     private async Task EsperarTurnoAsync(string operacion, MedidorComs medidor)
     {
@@ -125,6 +258,17 @@ public sealed class ComsPQClient
                 EsperaMaximaPuerto.TotalSeconds,
                 medidor.DirRed);
             throw new PuertoOcupadoException(EsperaMaximaPuerto);
+        }
+
+        try
+        {
+            AplicarConfiguracionSiCambio(operacion);
+        }
+        catch
+        {
+            // Quien llamó todavía no entra a su try/finally, así que aquí se devuelve el turno.
+            _semaforo.Release();
+            throw;
         }
     }
 
@@ -480,3 +624,4 @@ public sealed class ComsPQClient
         }
     }
 }
+

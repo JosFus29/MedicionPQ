@@ -598,3 +598,20 @@ public class ConexionMedidorService : IConexionMedidorService
         return (datos.idMedidor, medidorComs);
     }
 }
+
+/*
+ * Igual y le robo un beso a tu boca
+ * Y dejas de creer que soy poca cosa
+ * Igual y te explico
+ * Igual y no entiendes que te necesito
+ * 
+ * Igual y te abrazo con mucha ternura
+ * Y hago desaparecer toditas tus dudas
+ * Igual y he fallado
+ * Pero dime quién no se ha equivocado
+ * 
+ * Igual y de plano ya no quieres verme
+ * Pero déjame besar de nuevo tu frente
+ * Igual y te pido volverte a mirar
+ * El próximo viernes
+ */

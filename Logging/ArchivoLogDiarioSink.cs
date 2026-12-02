@@ -12,6 +12,14 @@ namespace MedicionPQ.Logging;
 /// impide que lo abran los programas que piden acceso exclusivo de escritura (Bloc de notas, Excel, etc.).
 /// Este sink abre el archivo, agrega la entrada y lo cierra, así se puede abrir en cualquier momento.
 /// </summary>
+/// <remarks>
+/// <para><b>Un archivo por día aunque la API no se reinicie.</b> El archivo no se elige al arrancar: en cada entrada se
+/// calcula el día con la hora local del evento, así que la primera entrada después de medianoche ya cae en el archivo
+/// del día nuevo. Solo se crea archivo los días en que hubo alguna entrada.</para>
+/// <para><b>Retención.</b> Cada vez que cambia el día (y con la primera entrada después de arrancar) se borran los
+/// archivos cuya fecha, tomada del nombre, sea anterior a hoy menos <c>diasRetenidos</c>. Se cuentan días de
+/// calendario, no archivos. Con <c>diasRetenidos</c> en 0 no se borra nada.</para>
+/// </remarks>
 public sealed class ArchivoLogDiarioSink : ILogEventSink, IDisposable
 {
     /// <summary>Tamaño máximo de texto pendiente cuando el archivo no se pudo escribir; evita crecer sin límite.</summary>
@@ -23,19 +31,24 @@ public sealed class ArchivoLogDiarioSink : ILogEventSink, IDisposable
 
     private readonly string _carpeta;
     private readonly ITextFormatter _formato;
-    private readonly int _archivosRetenidos;
+    private readonly int _diasRetenidos;
     private readonly object _candado = new();
 
     /// <summary>Entradas que no se pudieron escribir porque otro programa bloqueaba el archivo; se reintentan con la siguiente.</summary>
     private readonly StringBuilder _pendiente = new();
     private string? _diaActual;
 
-    /// <summary>Configura la carpeta, el formato de cada entrada y cuántos archivos diarios se conservan.</summary>
-    public ArchivoLogDiarioSink(string carpeta, ITextFormatter formato, int archivosRetenidos)
+    /// <summary>Configura la carpeta, el formato de cada entrada y cuántos días de logs se conservan.</summary>
+    /// <param name="carpeta">Carpeta donde se escriben los archivos log-AAAAMMDD.txt.</param>
+    /// <param name="formato">Formato de cada entrada.</param>
+    /// <param name="diasRetenidos">Días de calendario que se conservan (contando hoy); 0 = no borrar nunca.</param>
+    public ArchivoLogDiarioSink(string carpeta, ITextFormatter formato, int diasRetenidos)
     {
+        ArgumentOutOfRangeException.ThrowIfNegative(diasRetenidos);
+
         _carpeta = carpeta;
         _formato = formato;
-        _archivosRetenidos = archivosRetenidos;
+        _diasRetenidos = diasRetenidos;
         Directory.CreateDirectory(_carpeta);
     }
 
@@ -51,7 +64,7 @@ public sealed class ArchivoLogDiarioSink : ILogEventSink, IDisposable
             if (_diaActual != dia)
             {
                 _diaActual = dia;
-                BorrarArchivosAntiguos();
+                BorrarArchivosAntiguos(DateOnly.FromDateTime(logEvent.Timestamp.ToLocalTime().DateTime));
             }
 
             _pendiente.Append(texto.ToString());
@@ -105,21 +118,38 @@ public sealed class ArchivoLogDiarioSink : ILogEventSink, IDisposable
             _pendiente.Remove(0, _pendiente.Length - MaximoCaracteresPendientes);
     }
 
-    private void BorrarArchivosAntiguos()
+    /// <summary>
+    /// Borra los archivos con fecha anterior al primer día que se conserva. Con 90 días y hoy = 2026-12-02,
+    /// se conservan del 2026-09-04 al 2026-12-02. Los archivos cuyo nombre no es log-AAAAMMDD.txt no se tocan.
+    /// </summary>
+    private void BorrarArchivosAntiguos(DateOnly hoy)
     {
+        if (_diasRetenidos == 0)
+            return;
+
+        var primerDiaConservado = hoy.AddDays(-(_diasRetenidos - 1));
+
         try
         {
-            var antiguos = new DirectoryInfo(_carpeta)
-                .GetFiles("log-*.txt")
-                .OrderByDescending(archivo => archivo.Name)
-                .Skip(_archivosRetenidos);
-
-            foreach (var archivo in antiguos)
-                archivo.Delete();
+            foreach (var archivo in new DirectoryInfo(_carpeta).GetFiles("log-*.txt"))
+            {
+                if (FechaDelArchivo(archivo.Name) is { } fecha && fecha < primerDiaConservado)
+                    archivo.Delete();
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             SelfLog.WriteLine("No se pudieron borrar logs antiguos: {0}", ex.Message);
         }
     }
+
+    /// <summary>Fecha de un archivo log-AAAAMMDD.txt, o null si el nombre no tiene ese formato.</summary>
+    public static DateOnly? FechaDelArchivo(string nombreArchivo) =>
+        nombreArchivo.Length == "log-AAAAMMDD.txt".Length
+        && nombreArchivo.StartsWith("log-", StringComparison.OrdinalIgnoreCase)
+        && nombreArchivo.EndsWith(".txt", StringComparison.OrdinalIgnoreCase)
+        && DateOnly.TryParseExact(nombreArchivo.AsSpan(4, 8), "yyyyMMdd", System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.None, out var fecha)
+            ? fecha
+            : null;
 }

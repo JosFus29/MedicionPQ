@@ -31,7 +31,7 @@ En desarrollo, `appsettings.Development.json` permite el origen Vite `http://loc
 
 No uses `*` con credenciales. La API no habilita CORS para ningún origen mientras la lista esté vacía. CORS aplica a navegadores; no reemplaza la autenticación.
 
-En Windows y solo en desarrollo, ASP.NET Core guarda las llaves de Data Protection en `.dataprotection-keys/` dentro del proyecto. La carpeta está excluida de Git y evita reutilizar llaves heredadas de otra cuenta de Windows. Se guardan sin cifrado de reposo; conserva los permisos locales y configura un almacén persistente y cifrado para producción. Los logs de desarrollo se envían a la consola. Serilog escribe en consola y en `Logs/log-AAAAMMDD.txt` y conserva 30 archivos diarios. `RegistroSolicitudesMiddleware` registra cada petición HTTP, incluidos login/registro, Swagger/OpenAPI, redirecciones HTTPS y respuestas CORS/401/403: usuario y rol si están autenticados, método, ruta, código HTTP y duración. No registra cuerpos, contraseñas ni tokens. Si una petición falla por un error conocido de SQL Server (columna o tabla que falta, sin conexión, registro duplicado, restricción, etc.), el log lo registra una sola vez como `Error de base de datos`, con la causa y qué hacer en español (`ExplicacionErrores`) y el mensaje original de SQL Server; los demás errores se registran con su detalle técnico completo.
+En Windows y solo en desarrollo, ASP.NET Core guarda las llaves de Data Protection en `.dataprotection-keys/` dentro del proyecto. La carpeta está excluida de Git y evita reutilizar llaves heredadas de otra cuenta de Windows. Se guardan sin cifrado de reposo; conserva los permisos locales y configura un almacén persistente y cifrado para producción. Los logs de desarrollo se envían a la consola. Serilog escribe en consola y en `Logs/log-AAAAMMDD.txt`. El archivo cambia solo a medianoche aunque la API no se reinicie (cada entrada se escribe en el archivo de su día) y solo se crea archivo los días con actividad. Se conservan los últimos `Logs:DiasRetenidos` días de calendario (90 por defecto en `appsettings.json`; `0` = no borrar nunca); los más viejos se borran al cambiar de día. Los logs se consultan por API (ver *Consulta de logs*). `RegistroSolicitudesMiddleware` registra cada petición HTTP, incluidos login/registro, Swagger/OpenAPI, redirecciones HTTPS y respuestas CORS/401/403: usuario y rol si están autenticados, método, ruta, código HTTP y duración. No registra cuerpos, contraseñas ni tokens. Si una petición falla por un error conocido de SQL Server (columna o tabla que falta, sin conexión, registro duplicado, restricción, etc.), el log lo registra una sola vez como `Error de base de datos`, con la causa y qué hacer en español (`ExplicacionErrores`) y el mensaje original de SQL Server; los demás errores se registran con su detalle técnico completo.
 
 ## Ejecutar
 
@@ -67,6 +67,11 @@ La serialización JSON usa camel case para propiedades PascalCase (por ejemplo `
 | `POST /api/MedidoresQP` | Administrador | Registra un medidor asociado a un controlador RF. |
 | `PUT /api/MedidoresQP/{id}` | Administrador | Actualiza todos los campos editables de un medidor. |
 | `POST /api/ConexionMedidor/...` | Usuario autenticado | Conexión en línea con el medidor: `conectar`, `sincronizar`, `instantaneos`, `variables5min`, `consumos`, `calidadpotencia`, `armonicos` y `fasores` (ver `Docs/IntegracionFrontend.md`). |
+| `GET`/`PUT /api/ConfiguracionComs/protocolo` | Administrador | Consulta o reemplaza `Jsons/ProtocoloConfig.json`. Se aplica a la DLL antes de la siguiente operación con un medidor, sin reiniciar la API (ver `Docs/IntegracionFrontend.md`). |
+| `GET`/`PUT /api/ConfiguracionComs/transporte` | Administrador | Consulta o reemplaza `Jsons/TransporteConfig.json` (COM, baudrate, etc.). Se aplica igual que el protocolo. |
+| `GET /api/Logs/archivos` | Administrador | Lista los archivos de log disponibles, del más reciente al más antiguo. |
+| `GET /api/Logs?fecha=&nivel=&maximo=` | Administrador | Últimas entradas (hasta 2000) de un día. |
+| `GET /api/Logs/buscar` | Administrador | Busca en varios días con filtro de nivel y texto, con páginas para recorrer todas las entradas (ver *Consulta de logs*). |
 | `GET /api/EventosConfig` | Usuario autenticado | Lista los eventos configurados. |
 | `GET /api/EventosConfig/{id}` | Usuario autenticado | Consulta el detalle de un evento. |
 | `POST /api/EventosConfig` | Administrador | Agrega un evento y devuelve `201`. |
@@ -390,3 +395,43 @@ dotnet user-secrets set "BootstrapAdmin:Password" "<contraseña inicial>" --proj
 ```
 
 La contraseña configurada para el bootstrap también debe cumplir la política de 8 a 16 caracteres, mayúscula, minúscula, número, carácter especial y sin espacios. Al iniciar, la API crea la cuenta si todavía no existe ningún SuperAdministrador. Guarda la contraseña con `PasswordService`, por lo que el login puede verificarla con el mismo algoritmo. Si ya hay un SuperAdministrador, no modifica ni duplica cuentas. Retira `BootstrapAdmin:Password` de la configuración después de crear la cuenta; la API no necesita ese secreto para los siguientes arranques. Esta inicialización inserta datos en una tabla ya creada, no reemplaza la creación del esquema de la base.
+
+## Consulta de logs
+
+Todas las rutas de `/api/Logs` son para `Administrador` y `SuperAdministrador`.
+
+`GET /api/Logs/buscar` recorre todos los archivos de un rango de días y devuelve una página de resultados. Para ver todo lo que se generó se piden las páginas `1`, `2`, … hasta `totalPaginas`.
+
+| Parámetro | Por defecto | Descripción |
+|---|---|---|
+| `desde` | igual a `hasta` | Primer día (`AAAA-MM-DD`). |
+| `hasta` | hoy | Último día (`AAAA-MM-DD`). El rango puede abarcar hasta 366 días. |
+| `nivel` | todos | `INF`, `WRN`, `ERR` o `FTL`. |
+| `buscar` | sin filtro | Texto que debe aparecer en la entrada (hasta 200 caracteres, sin distinguir mayúsculas). Sirve, por ejemplo, para `IdMedidor=3002`, un correo de usuario o `ConexionMedidor/armonicos`. |
+| `pagina` | `1` | Página a devolver. |
+| `tamanoPagina` | `100` | Entre `1` y `500`. |
+| `orden` | `recientes` | `recientes` (lo último primero) o `antiguos` (en el orden en que ocurrió, útil para seguir una secuencia de tramas). |
+
+Ejemplo: `GET /api/Logs/buscar?desde=2026-11-01&hasta=2026-12-02&nivel=ERR&buscar=IdMedidor=3002&pagina=1`
+
+```json
+{
+  "desde": "2026-11-01",
+  "hasta": "2026-12-02",
+  "pagina": 1,
+  "tamanoPagina": 100,
+  "total": 2,
+  "totalPaginas": 1,
+  "entradas": [
+    {
+      "fechaHora": "2026-12-01 14:15:57",
+      "nivel": "ERR",
+      "texto": "2026-12-01 14:15:57 [ERR] superadmin@... POST /api/ConexionMedidor/armonicos -> 503 (676 ms)"
+    }
+  ]
+}
+```
+
+`texto` es la entrada completa; si trae una excepción incluye también sus líneas de detalle. Los días sin archivo no generan error: simplemente no aportan entradas (`total = 0` si no hay nada). Un parámetro inválido responde `400` con `mensaje`.
+
+`GET /api/Logs` (un solo día, últimas `maximo` entradas) y `GET /api/Logs/archivos` siguen funcionando igual que antes.

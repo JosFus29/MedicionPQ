@@ -111,6 +111,93 @@ Para producción, configura el dominio publicado del frontend mediante configura
 
 El servidor donde corre la API debe tener conectado el dispositivo RF en el COM configurado en `Jsons/TransporteConfig.json`. `Jsons/ProtocoloConfig.json` controla `UsarRF`. La dirección RF del medidor se obtiene de la base de datos mediante `idMedidor`.
 
+Los dos archivos se pueden cambiar **en vivo**, sin reiniciar la API (ver la sección siguiente).
+
+## Configuración de comunicación en vivo
+
+Rutas para `SuperAdministrador` y `Administrador` (un `Usuario` recibe `403`):
+
+| Método | Ruta | Archivo |
+|---|---|---|
+| `GET` | `/api/ConfiguracionComs/protocolo` | `Jsons/ProtocoloConfig.json` |
+| `PUT` | `/api/ConfiguracionComs/protocolo` | `Jsons/ProtocoloConfig.json` |
+| `GET` | `/api/ConfiguracionComs/transporte` | `Jsons/TransporteConfig.json` |
+| `PUT` | `/api/ConfiguracionComs/transporte` | `Jsons/TransporteConfig.json` |
+
+### Cuándo se aplica el cambio
+
+1. El `PUT` valida los valores y guarda el archivo. **No** toca el puerto en ese momento.
+2. La siguiente operación con cualquier medidor (`conectar`, `sincronizar`, `instantaneos`, `variables5min`, `consumos`, `calidadpotencia`, `armonicos`, `fasores`) toma el turno exclusivo del puerto, detecta que el archivo cambió y aplica la configuración nueva a la DLL antes de hablar con el medidor. Si en ese momento hay una lectura en curso, el cambio espera a que termine; nunca se cambia el puerto a la mitad de una lectura.
+3. Lo mismo pasa si alguien edita los archivos a mano en el servidor: también se detecta en la siguiente operación.
+
+Si la configuración guardada no se puede aplicar (archivo inválido editado a mano, o la DLL lanza una excepción), la operación con el medidor responde `503` con `mensaje` explicando el problema y no se habla con el medidor. Si el COM configurado no existe o está ocupado, la DLL no lanza error: la operación termina con `conectado = false` y el detalle queda en el log (`GET /api/Logs`).
+
+### Cómo editar
+
+El `PUT` reemplaza el archivo completo. Haz `GET`, cambia los campos y envía el objeto entero. Un campo que no envíes toma su valor por defecto (por ejemplo `0` o `false`) y casi siempre hará que la validación responda `400`.
+
+- `200 OK`: devuelve la configuración guardada.
+- `400 Bad Request`: algún valor no es válido; la respuesta indica cuál. El archivo no se modifica.
+- `500`: el archivo no existe, no es un JSON válido (`GET`) o no se pudo escribir (`PUT`); `mensaje` trae el detalle.
+
+### Protocolo (`/api/ConfiguracionComs/protocolo`)
+
+```json
+{
+  "id": 1,
+  "tipoTransporte": 1,
+  "dataPacker": 1,
+  "usarRF": true,
+  "pubTramasRxTx": true,
+  "timeoutRx": 5000
+}
+```
+
+| Campo | Valores | Significado |
+|---|---|---|
+| `id` | `1` o `2` | Protocolo: `1` = ComsCEC, `2` = Modbus RTU. |
+| `tipoTransporte` | `1` | Por ahora solo serial (`1`). Ethernet (`2`) se rechaza con `400`. |
+| `dataPacker` | `0` a `4` | Orden de bytes: `0` BigEndian, `1` LittleEndian, `2` BytesSwap, `3` WordSwap, `4` ByteAndWordSwap. |
+| `usarRF` | `true` / `false` | Si la DLL envía la dirección RF del medidor antes de cada solicitud. |
+| `pubTramasRxTx` | `true` / `false` | Si las tramas enviadas y recibidas se escriben en el log. |
+| `timeoutRx` | `101` a `120000` | Milisegundos que la DLL espera la respuesta del medidor en cada intento. Opcional en el archivo: si falta, se usa `5000`. |
+
+Cambiar cualquier campo del protocolo hace que la DLL recree protocolo y transporte: cierra el COM y lo vuelve a abrir.
+
+### Transporte (`/api/ConfiguracionComs/transporte`)
+
+```json
+{
+  "serialParams": {
+    "com": "COM7",
+    "baudRate": 115200,
+    "paridad": 0,
+    "bitsDatos": 8,
+    "bitsParo": 1,
+    "timeout": 5000
+  },
+  "ethernetParams": {
+    "ip": "200.0.113.62",
+    "port": 5000,
+    "timeout": 6000
+  }
+}
+```
+
+| Campo | Valores | Significado |
+|---|---|---|
+| `serialParams.com` | `COM1` … `COM999` | Puerto serial del servidor donde está el dispositivo RF. |
+| `serialParams.baudRate` | `300` a `4000000` | Velocidad en baudios. |
+| `serialParams.paridad` | `0` a `4` | `0` None, `1` Odd, `2` Even, `3` Mark, `4` Space. |
+| `serialParams.bitsDatos` | `5` a `8` | Bits de datos. |
+| `serialParams.bitsParo` | `1` a `3` | `1` One, `2` Two, `3` OnePointFive. |
+| `serialParams.timeout` | `1` a `120000` | Timeout de lectura/escritura del puerto, en ms. |
+| `ethernetParams.*` | | Se guardan y validan (`ip` obligatoria, `port` `1` a `65535`, `timeout` `1` a `120000`), pero no se usan mientras `tipoTransporte` sea `1`. |
+
+Cambiar solo `serialParams` reconfigura el puerto (la DLL lo cierra, aplica los valores y lo vuelve a abrir). Cambiar solo `ethernetParams` no afecta la comunicación actual.
+
+En el archivo los nombres van en PascalCase (`SerialParams`, `BaudRate`, …); la API acepta y devuelve camelCase como el resto de las rutas. Si editas el archivo a mano, se aceptan ambos.
+
 ## Conectar y sincronizar son operaciones distintas
 
 `POST /api/ConexionMedidor/conectar` solo solicita conexión. No sincroniza el medidor.

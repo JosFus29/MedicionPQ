@@ -26,7 +26,8 @@ var builder = WebApplication.CreateBuilder(args);
 */
 
 // Configura Serilog como el sistema de logs de la API.
-// Escribe cada entrada en la consola y en un archivo .txt por día dentro de la carpeta Logs (se guardan 30 días).
+// Escribe cada entrada en la consola y en un archivo .txt por día dentro de la carpeta Logs. El archivo cambia solo a
+// medianoche aunque la API no se reinicie; se conservan Logs:DiasRetenidos días (90 por defecto, 0 = no borrar).
 // Formato: fecha y hora, nivel (INF, WRN, ERR, FTL) y mensaje; si hay una excepción, su detalle en las líneas siguientes.
 const string formatoLog = "{Timestamp:yyyy-MM-dd HH:mm:ss} [{Level:u3}] {Message:lj}{NewLine}{Exception}";
 builder.Host.UseSerilog((context, configuracion) => configuracion
@@ -50,7 +51,7 @@ builder.Host.UseSerilog((context, configuracion) => configuracion
     .WriteTo.Sink(new ArchivoLogDiarioSink(
         Path.Combine(context.HostingEnvironment.ContentRootPath, "Logs"),
         new MessageTemplateTextFormatter(formatoLog),
-        archivosRetenidos: 30)));
+        diasRetenidos: Math.Max(0, context.Configuration.GetValue("Logs:DiasRetenidos", 90)))));
 
 // Aísla las llaves de desarrollo en el proyecto para no reutilizar un key ring DPAPI incompatible.
 if (builder.Environment.IsDevelopment() && OperatingSystem.IsWindows())
