@@ -66,7 +66,7 @@ La serialización JSON usa camel case para propiedades PascalCase (por ejemplo `
 | `PUT /api/ControladorRF/{id}` | Administrador | Actualiza los datos de un controlador RF. |
 | `POST /api/MedidoresQP` | Administrador | Registra un medidor asociado a un controlador RF. |
 | `PUT /api/MedidoresQP/{id}` | Administrador | Actualiza todos los campos editables de un medidor. |
-| `POST /api/ConexionMedidor/...` | Usuario autenticado | Conexión en línea con el medidor: `conectar`, `sincronizar`, `instantaneos`, `variables5min`, `consumos`, `calidadpotencia`, `armonicos` y `fasores` (ver `Docs/IntegracionFrontend.md`). |
+| `POST /api/ConexionMedidor/...` | Usuario autenticado | Conexión en línea con el medidor: `conectar`, `sincronizar`, `instantaneos`, `variables5min`, `consumos`, `calidadpotencia`, `armonicos`, `fasores` y los puntos de ajuste `multiplicadores`, `limitesalarmas`, `identificadores`, `fechahora` y `firmware` (ver `Docs/IntegracionFrontend.md`). |
 | `GET`/`PUT /api/ConfiguracionComs/protocolo` | Administrador | Consulta o reemplaza `Jsons/ProtocoloConfig.json`. Se aplica a la DLL antes de la siguiente operación con un medidor, sin reiniciar la API (ver `Docs/IntegracionFrontend.md`). |
 | `GET`/`PUT /api/ConfiguracionComs/transporte` | Administrador | Consulta o reemplaza `Jsons/TransporteConfig.json` (COM, baudrate, etc.). Se aplica igual que el protocolo. |
 | `GET /api/Logs/archivos` | Administrador | Lista los archivos de log disponibles, del más reciente al más antiguo. |

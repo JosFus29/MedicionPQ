@@ -398,16 +398,57 @@ public sealed class ComsPQClient
     /// Conecta con el medidor y solicita los puntos de un grupo dentro del mismo turno exclusivo del puerto.
     /// El método de la DLL depende del grupo (ver <see cref="SolicitarALaDll"/>).
     /// </summary>
-    public async Task<(bool Conectado, bool LecturaExitosa)> ConectarYSolicitarGrupoAsync(
+    public Task<(bool Conectado, bool LecturaExitosa)> ConectarYSolicitarGrupoAsync(
         MedidorComs medidor,
         List<PuntoIODtoComs> puntos,
-        GrupoLectura grupo)
-    {
-        var metodoDll = NombreMetodoDll(grupo);
+        GrupoLectura grupo) =>
+        ConectarYSolicitarAsync(
+            medidor,
+            puntos,
+            grupo.Descripcion(),
+            NombreMetodoDll(grupo),
+            () => SolicitarALaDll(grupo, medidor, puntos));
 
+    /// <summary>
+    /// Conecta con el medidor y solicita los puntos de una sección de puntos de ajuste dentro del mismo turno
+    /// exclusivo del puerto. El método de la DLL depende de la sección (ver <see cref="SolicitarPuntosAjusteALaDll"/>);
+    /// para FechaHora y Firmware la DLL recibe un solo punto, así que <paramref name="puntos"/> debe tener exactamente uno.
+    /// </summary>
+    public Task<(bool Conectado, bool LecturaExitosa)> ConectarYSolicitarPuntosAjusteAsync(
+        MedidorComs medidor,
+        List<PuntoIODtoComs> puntos,
+        SeccionPuntosAjuste seccion)
+    {
+        if (seccion.EsPuntoUnico() && puntos.Count != 1)
+        {
+            throw new ArgumentException(
+                $"La lectura de {seccion.Descripcion()} recibe exactamente un punto; se recibieron {puntos.Count}.",
+                nameof(puntos));
+        }
+
+        return ConectarYSolicitarAsync(
+            medidor,
+            puntos,
+            seccion.Descripcion(),
+            NombreMetodoDll(seccion),
+            () => SolicitarPuntosAjusteALaDll(seccion, medidor, puntos));
+    }
+
+    /// <summary>
+    /// Flujo común de las lecturas con lista de puntos: toma el turno del puerto, conecta y, solo si la DLL confirma
+    /// la conexión, ejecuta <paramref name="solicitar"/> (la llamada Sol* que corresponda). La DLL escribe cada lectura
+    /// en PuntoIODto.Valor. Las excepciones de la DLL se registran y se devuelven como false.
+    /// </summary>
+    private async Task<(bool Conectado, bool LecturaExitosa)> ConectarYSolicitarAsync(
+        MedidorComs medidor,
+        List<PuntoIODtoComs> puntos,
+        string descripcion,
+        string metodoDll,
+        Func<Task<bool>> solicitar)
+    {
         _logger.LogInformation(
             "Iniciando conexión y solicitud de {Grupo}: DirRed={DirRed}, CantidadPuntos={CantidadPuntos}, MetodoDll={MetodoDll}, UsarRF={UsarRF}",
-            grupo.Descripcion(),
+            descripcion,
             medidor.DirRed,
             puntos.Count,
             metodoDll,
@@ -438,7 +479,7 @@ public sealed class ComsPQClient
 
             try
             {
-                var lecturaExitosa = await SolicitarALaDll(grupo, medidor, puntos);
+                var lecturaExitosa = await solicitar();
                 if (lecturaExitosa)
                 {
                     _logger.LogInformation(
@@ -587,6 +628,34 @@ public sealed class ComsPQClient
         GrupoLectura.Consumos => nameof(ServicioComs.SolConsumos),
         GrupoLectura.CalidadPotencia => nameof(ServicioComs.SolCalPot),
         _ => grupo.ToString()
+    };
+
+    /// <summary>
+    /// Llama al método de la DLL que lee la sección de puntos de ajuste; la DLL escribe cada lectura en PuntoIODto.Valor.
+    /// SolFechaHora y SolFirmware reciben un solo punto (ya validado en <see cref="ConectarYSolicitarPuntosAjusteAsync"/>).
+    /// </summary>
+    private Task<bool> SolicitarPuntosAjusteALaDll(
+        SeccionPuntosAjuste seccion,
+        MedidorComs medidor,
+        List<PuntoIODtoComs> puntos) => seccion switch
+    {
+        SeccionPuntosAjuste.Multiplicadores => _servicioComs.SolMult(medidor, puntos),
+        SeccionPuntosAjuste.LimitesAlarmas => _servicioComs.SolLimAlarms(medidor, puntos),
+        SeccionPuntosAjuste.Identificadores => _servicioComs.SolIDs(medidor, puntos),
+        SeccionPuntosAjuste.FechaHora => _servicioComs.SolFechaHora(medidor, puntos[0]),
+        SeccionPuntosAjuste.Firmware => _servicioComs.SolFirmware(medidor, puntos[0]),
+        _ => throw new ArgumentOutOfRangeException(nameof(seccion), seccion, "Sección sin método de lectura en la DLL.")
+    };
+
+    /// <summary>Nombre del método de la DLL que corresponde a la sección de puntos de ajuste, para los logs.</summary>
+    private static string NombreMetodoDll(SeccionPuntosAjuste seccion) => seccion switch
+    {
+        SeccionPuntosAjuste.Multiplicadores => nameof(ServicioComs.SolMult),
+        SeccionPuntosAjuste.LimitesAlarmas => nameof(ServicioComs.SolLimAlarms),
+        SeccionPuntosAjuste.Identificadores => nameof(ServicioComs.SolIDs),
+        SeccionPuntosAjuste.FechaHora => nameof(ServicioComs.SolFechaHora),
+        SeccionPuntosAjuste.Firmware => nameof(ServicioComs.SolFirmware),
+        _ => seccion.ToString()
     };
 
     /// <summary>Invoca únicamente la operación Conectar de la DLL; no sincroniza el medidor.</summary>

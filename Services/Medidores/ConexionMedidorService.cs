@@ -175,6 +175,21 @@ public class ConexionMedidorService : IConexionMedidorService
         LeerGrupoAsync(request, grupo, tagsQueDebenExistir: null);
 
     /// <summary>
+    /// Obtiene de PuntosIO los puntos activos (Edo = 1) de la sección de puntos de ajuste (su IdGF y sus IdGE)
+    /// y solicita sus valores a la DLL. Cada punto se devuelve con su TipoDato de PuntosIO.
+    /// </summary>
+    public Task<LecturaGrupoMedidorResult> SolicitarPuntosAjusteAsync(ConexionMedidorRequest request, SeccionPuntosAjuste seccion) =>
+        LeerPuntosAsync(
+            request,
+            seccion.IdGF(),
+            seccion.IdGEs(),
+            seccion.Descripcion(),
+            tagsQueDebenExistir: null,
+            puntoUnico: seccion.EsPuntoUnico(),
+            incluirTipoDato: true,
+            (medidor, puntos) => _comsClient.ConectarYSolicitarPuntosAjusteAsync(medidor, puntos, seccion));
+
+    /// <summary>
     /// Lee en vivo, con SolInstT, el grupo completo de instantáneos (IdGF = 1), igual que <see cref="SolicitarGrupoAsync"/>,
     /// y de la respuesta toma solo los 15 puntos que usa el diagrama fasorial: PA, PRA, FPA, VA, IA y sus equivalentes
     /// de las fases B y C. Con P, PR y FP calcula el fasor de corriente de cada fase; V e I solo se devuelven para mostrarlos.
@@ -255,25 +270,56 @@ public class ConexionMedidorService : IConexionMedidorService
     /// entre sus direcciones corre los valores de lugar. Si se indican <paramref name="tagsQueDebenExistir"/>,
     /// antes de llamar a la DLL se revisa que esos Tags estén en el grupo (activos y sin repetir).
     /// </summary>
-    private async Task<LecturaGrupoMedidorResult> LeerGrupoAsync(
+    private Task<LecturaGrupoMedidorResult> LeerGrupoAsync(
         ConexionMedidorRequest request,
         GrupoLectura grupo,
-        IReadOnlyList<string>? tagsQueDebenExistir)
+        IReadOnlyList<string>? tagsQueDebenExistir) =>
+        LeerPuntosAsync(
+            request,
+            (int)grupo,
+            idGEs: null,
+            grupo.Descripcion(),
+            tagsQueDebenExistir,
+            puntoUnico: false,
+            incluirTipoDato: false,
+            (medidor, puntos) => _comsClient.ConectarYSolicitarGrupoAsync(medidor, puntos, grupo));
+
+    /// <summary>
+    /// Flujo común de las lecturas con lista de puntos: carga de PuntosIO los puntos activos (Edo = 1) con el
+    /// <paramref name="idGF"/> indicado y, si se dan, solo con esos <paramref name="idGEs"/>, ordenados por DirCCEC;
+    /// los valida, los convierte al DTO de la DLL y ejecuta <paramref name="solicitar"/> (Conectar y el Sol* que toque).
+    /// Si <paramref name="puntoUnico"/> es true, debe haber exactamente un punto activo. Si <paramref name="incluirTipoDato"/>
+    /// es true, cada punto del resultado lleva su TipoDato de PuntosIO.
+    /// </summary>
+    private async Task<LecturaGrupoMedidorResult> LeerPuntosAsync(
+        ConexionMedidorRequest request,
+        int idGF,
+        IReadOnlyList<int>? idGEs,
+        string descripcion,
+        IReadOnlyList<string>? tagsQueDebenExistir,
+        bool puntoUnico,
+        bool incluirTipoDato,
+        Func<MedidorComs, List<PuntoIODtoComs>, Task<(bool Conectado, bool LecturaExitosa)>> solicitar)
     {
-        var idGF = (int)grupo;
-        var descripcion = grupo.Descripcion();
         var (idMedidor, medidorComs) = await ObtenerMedidorComsAsync(request.IdMedidor);
+        var textoIdGEs = idGEs is null ? "todos" : string.Join(",", idGEs);
+        var filtroTexto = idGEs is null ? $"IdGF = {idGF}" : $"IdGF = {idGF} e IdGE = {string.Join(" o ", idGEs)}";
 
         _logger.LogInformation(
-            "Buscando puntos de {Grupo} en PuntosIO: IdMedidor={IdMedidor}, IdGF={IdGF}",
+            "Buscando puntos de {Grupo} en PuntosIO: IdMedidor={IdMedidor}, IdGF={IdGF}, IdGE={IdGE}",
             descripcion,
             idMedidor,
-            idGF);
+            idGF,
+            textoIdGEs);
 
-        // Solo se piden los puntos activos (Edo = 1) del grupo funcional.
-        var puntosBd = await _db.PuntosIO
+        // Solo se piden los puntos activos (Edo = 1) del grupo funcional y, si se indican, de esos grupos eléctricos.
+        var consulta = _db.PuntosIO
             .AsNoTracking()
-            .Where(punto => punto.IdGF == idGF && punto.Edo)
+            .Where(punto => punto.IdGF == idGF && punto.Edo);
+        if (idGEs is not null)
+            consulta = consulta.Where(punto => idGEs.Contains(punto.IdGE));
+
+        var puntosBd = await consulta
             .OrderBy(punto => punto.DirCCEC)
             .Select(punto => new
             {
@@ -281,6 +327,7 @@ public class ConexionMedidorService : IConexionMedidorService
                 punto.IdGE,
                 punto.Tag,
                 punto.Descripcion,
+                punto.TipoDato,
                 punto.DirCCEC,
                 punto.DirMB
             })
@@ -289,11 +336,26 @@ public class ConexionMedidorService : IConexionMedidorService
         if (puntosBd.Count == 0)
         {
             _logger.LogWarning(
-                "No hay puntos PuntosIO activos con IdGF={IdGF} ({Grupo}); no se llamará a la DLL. IdMedidor={IdMedidor}",
+                "No hay puntos PuntosIO activos con IdGF={IdGF}, IdGE={IdGE} ({Grupo}); no se llamará a la DLL. IdMedidor={IdMedidor}",
                 idGF,
+                textoIdGEs,
                 descripcion,
                 idMedidor);
-            throw new InvalidOperationException($"No hay puntos activos configurados con IdGF = {idGF} para solicitar {descripcion}.");
+            throw new InvalidOperationException($"No hay puntos activos configurados con {filtroTexto} para solicitar {descripcion}.");
+        }
+
+        if (puntoUnico && puntosBd.Count > 1)
+        {
+            _logger.LogWarning(
+                "Hay más de un punto activo para {Grupo}, que se lee con un solo punto; no se llamará a la DLL. IdMedidor={IdMedidor}, IdGF={IdGF}, IdGE={IdGE}, Tags={Tags}",
+                descripcion,
+                idMedidor,
+                idGF,
+                textoIdGEs,
+                string.Join(",", puntosBd.Select(punto => punto.Tag)));
+            throw new InvalidOperationException(
+                $"La lectura de {descripcion} usa un solo punto, pero hay {puntosBd.Count} puntos activos con {filtroTexto}: " +
+                $"{string.Join(", ", puntosBd.Select(punto => punto.Tag.Trim()))}.");
         }
 
         if (tagsQueDebenExistir is not null)
@@ -363,7 +425,7 @@ public class ConexionMedidorService : IConexionMedidorService
             _comsClient.UsarRF);
 
         var cronometro = Stopwatch.StartNew();
-        var (conectado, lecturaExitosa) = await _comsClient.ConectarYSolicitarGrupoAsync(medidorComs, puntosDll, grupo);
+        var (conectado, lecturaExitosa) = await solicitar(medidorComs, puntosDll);
         cronometro.Stop();
 
         var puntosResultado = puntosBd
@@ -372,6 +434,7 @@ public class ConexionMedidorService : IConexionMedidorService
                 IdGE = punto.IdGE,
                 Tag = punto.Tag,
                 Descripcion = punto.Descripcion,
+                TipoDato = incluirTipoDato ? punto.TipoDato.Trim() : null,
                 Valor = puntosDll[indice].Valor
             })
             .ToList();

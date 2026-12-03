@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace MedicionPQ.Modelos.Medidores;
 
 /// <summary>
@@ -37,6 +39,13 @@ public sealed class LecturaPuntoResult
 
     /// <summary>Descripción del punto en PuntosIO.</summary>
     public string Descripcion { get; init; } = string.Empty;
+
+    /// <summary>
+    /// Tipo de dato del punto en PuntosIO (por ejemplo FLOAT32, Int16, STRING o BCD). Solo se llena en los puntos de
+    /// ajuste; en las demás lecturas queda null y no se incluye en el JSON, así su respuesta no cambia.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TipoDato { get; init; }
 
     /// <summary>Valor recibido del medidor; queda null si la DLL no devolvió un valor.</summary>
     public object? Valor { get; init; }

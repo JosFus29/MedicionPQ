@@ -127,7 +127,7 @@ Rutas para `SuperAdministrador` y `Administrador` (un `Usuario` recibe `403`):
 ### Cuándo se aplica el cambio
 
 1. El `PUT` valida los valores y guarda el archivo. **No** toca el puerto en ese momento.
-2. La siguiente operación con cualquier medidor (`conectar`, `sincronizar`, `instantaneos`, `variables5min`, `consumos`, `calidadpotencia`, `armonicos`, `fasores`) toma el turno exclusivo del puerto, detecta que el archivo cambió y aplica la configuración nueva a la DLL antes de hablar con el medidor. Si en ese momento hay una lectura en curso, el cambio espera a que termine; nunca se cambia el puerto a la mitad de una lectura.
+2. La siguiente operación con cualquier medidor (`conectar`, `sincronizar`, `instantaneos`, `variables5min`, `consumos`, `calidadpotencia`, `armonicos`, `fasores`, `multiplicadores`, `limitesalarmas`, `identificadores`, `fechahora`, `firmware`) toma el turno exclusivo del puerto, detecta que el archivo cambió y aplica la configuración nueva a la DLL antes de hablar con el medidor. Si en ese momento hay una lectura en curso, el cambio espera a que termine; nunca se cambia el puerto a la mitad de una lectura.
 3. Lo mismo pasa si alguien edita los archivos a mano en el servidor: también se detecta en la siguiente operación.
 
 Si la configuración guardada no se puede aplicar (archivo inválido editado a mano, o la DLL lanza una excepción), la operación con el medidor responde `503` con `mensaje` explicando el problema y no se habla con el medidor. Si el COM configurado no existe o está ocupado, la DLL no lanza error: la operación termina con `conectado = false` y el detalle queda en el log (`GET /api/Logs`).
@@ -285,6 +285,31 @@ async function solicitarGrupo(apiUrl, token, ruta, idMedidor) {
 ```
 
 La operación completa (conexión y solicitud) se mantiene serializada para evitar que otra petición use el puerto COM al mismo tiempo. Responde `503` si no se pudo conectar, la DLL no confirmó la lectura, no hay puntos activos con ese `IdGF`, el puerto estuvo ocupado por otra solicitud más de 30 s o alguna dirección no cabe en el `ushort` que requiere la DLL.
+
+## Solicitar puntos de ajuste
+
+El apartado "Puntos de ajuste" del front se llena con una ruta por sección; cada una es una conexión aparte con el medidor. Funcionan igual que las lecturas por grupo funcional (mismo cuerpo `{ "idMedidor": 1 }`, mismos códigos de respuesta), con dos diferencias: los puntos se filtran por `IdGF` **e** `IdGE`, porque varias secciones comparten `IdGF = 4` (Setpoints), y cada punto de la respuesta trae además su `tipoDato` de `PuntosIO`.
+
+| Ruta (`POST`) | Sección | `IdGF` | `IdGE` | Puntos actuales | Método de la DLL |
+|---|---|---|---|---|---|
+| `/api/ConexionMedidor/multiplicadores` | Multiplicadores | `4` | `6` | `MULT_IA`, `MULT_IB`, `MULT_IC`, `MULT_VA`, `MULT_VB`, `MULT_VC` (FLOAT32) | `SolMult` |
+| `/api/ConexionMedidor/limitesalarmas` | Límites de alarmas | `4` | `7` | `ALTO_V`, `BAJO_V`, `MAX_I`, `DESB_V`, `DESB_I`, `THD_V`, `THD_I` (FLOAT32) | `SolLimAlarms` |
+| `/api/ConexionMedidor/identificadores` | Identificadores | `4` | `8` y `9` | `DIR_RED` (Int16), `NUM_SERIE1` (STRING), `TIPO_MED` (Int16) | `SolIDs` |
+| `/api/ConexionMedidor/fechahora` | Fecha y hora | `4` | `10` | `FECHA_HORA` (BCD) | `SolFechaHora` |
+| `/api/ConexionMedidor/firmware` | Firmware | `8` | `13` | `FIRMWARE` (STRING) | `SolFirmware` |
+
+Los puntos se piden en el orden de su `DirCCEC`. `fechahora` y `firmware` envían a la DLL un solo punto: si hay más de un punto activo con ese `IdGF`/`IdGE`, la API responde `503` sin llamar a la DLL.
+
+Respuesta `200` (ejemplo de `/multiplicadores`):
+
+```json
+[
+  { "idGE": 6, "tag": "MULT_IA", "descripcion": "Multiplicador de corriente, fase A", "tipoDato": "FLOAT32", "valor": 1.0 },
+  { "idGE": 6, "tag": "MULT_IB", "descripcion": "Multiplicador de corriente, fase B", "tipoDato": "FLOAT32", "valor": 1.0 }
+]
+```
+
+`valor` es lo que escribió la DLL, sin conversión (`null` si no devolvió valor); `tipoDato` indica cómo interpretarlo. Las lecturas por grupo funcional no incluyen `tipoDato`. El ejemplo `solicitarGrupo` de la sección anterior sirve igual, pasando como `ruta` `"multiplicadores"`, `"limitesalarmas"`, `"identificadores"`, `"fechahora"` o `"firmware"`.
 
 ## Solicitar armónicos
 

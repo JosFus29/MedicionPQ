@@ -148,6 +148,56 @@ public class ConexionMedidorController : ControllerBase
     public Task<IActionResult> SolicitarCalidadPotencia([FromBody] ConexionMedidorRequest request)
         => SolicitarGrupo(request, GrupoLectura.CalidadPotencia);
 
+    /// <summary>Conecta con el medidor y solicita los multiplicadores (puntos activos con IdGF = 4 e IdGE = 6, SolMult).</summary>
+    [HttpPost("multiplicadores")]
+    [ProducesResponseType(typeof(IReadOnlyList<LecturaPuntoResult>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
+    public Task<IActionResult> SolicitarMultiplicadores([FromBody] ConexionMedidorRequest request)
+        => SolicitarPuntosAjuste(request, SeccionPuntosAjuste.Multiplicadores);
+
+    /// <summary>Conecta con el medidor y solicita los límites de alarmas (puntos activos con IdGF = 4 e IdGE = 7, SolLimAlarms).</summary>
+    [HttpPost("limitesalarmas")]
+    [ProducesResponseType(typeof(IReadOnlyList<LecturaPuntoResult>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
+    public Task<IActionResult> SolicitarLimitesAlarmas([FromBody] ConexionMedidorRequest request)
+        => SolicitarPuntosAjuste(request, SeccionPuntosAjuste.LimitesAlarmas);
+
+    /// <summary>Conecta con el medidor y solicita los identificadores (puntos activos con IdGF = 4 e IdGE = 8 o 9, SolIDs).</summary>
+    [HttpPost("identificadores")]
+    [ProducesResponseType(typeof(IReadOnlyList<LecturaPuntoResult>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
+    public Task<IActionResult> SolicitarIdentificadores([FromBody] ConexionMedidorRequest request)
+        => SolicitarPuntosAjuste(request, SeccionPuntosAjuste.Identificadores);
+
+    /// <summary>Conecta con el medidor y solicita su fecha y hora (único punto activo con IdGF = 4 e IdGE = 10, SolFechaHora).</summary>
+    [HttpPost("fechahora")]
+    [ProducesResponseType(typeof(IReadOnlyList<LecturaPuntoResult>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
+    public Task<IActionResult> SolicitarFechaHora([FromBody] ConexionMedidorRequest request)
+        => SolicitarPuntosAjuste(request, SeccionPuntosAjuste.FechaHora);
+
+    /// <summary>Conecta con el medidor y solicita la versión del firmware (único punto activo con IdGF = 8 e IdGE = 13, SolFirmware).</summary>
+    [HttpPost("firmware")]
+    [ProducesResponseType(typeof(IReadOnlyList<LecturaPuntoResult>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
+    public Task<IActionResult> SolicitarFirmware([FromBody] ConexionMedidorRequest request)
+        => SolicitarPuntosAjuste(request, SeccionPuntosAjuste.Firmware);
+
     /// <summary>
     /// Conecta con el medidor y solicita solo los armónicos pedidos: la variable ("V" o "I") en las fases indicadas
     /// (IdGE 1 = A, 2 = B, 3 = C), con SolArmonicos. Devuelve únicamente IdGE, Tag, Descripcion y los valores de la DLL.
@@ -228,12 +278,26 @@ public class ConexionMedidorController : ControllerBase
     /// Lógica común de las lecturas por grupo: 200 con solo los puntos (IdGE, Tag, Descripcion, Valor) si conectó
     /// y la DLL confirmó la lectura, 404 si el medidor no existe y 503 en cualquier otro caso (con solo un mensaje).
     /// </summary>
-    private async Task<IActionResult> SolicitarGrupo(ConexionMedidorRequest request, GrupoLectura grupo)
+    private Task<IActionResult> SolicitarGrupo(ConexionMedidorRequest request, GrupoLectura grupo)
+        => ResponderLectura(() => _servicio.SolicitarGrupoAsync(request, grupo));
+
+    /// <summary>
+    /// Lógica común de los puntos de ajuste: mismas respuestas que <see cref="SolicitarGrupo"/>; cada punto
+    /// incluye además su tipoDato de PuntosIO.
+    /// </summary>
+    private Task<IActionResult> SolicitarPuntosAjuste(ConexionMedidorRequest request, SeccionPuntosAjuste seccion)
+        => ResponderLectura(() => _servicio.SolicitarPuntosAjusteAsync(request, seccion));
+
+    /// <summary>
+    /// Convierte una lectura con lista de puntos en la respuesta HTTP: 200 con solo los puntos, 404 si el medidor
+    /// no existe y 503 en cualquier otro caso (con solo un mensaje).
+    /// </summary>
+    private async Task<IActionResult> ResponderLectura(Func<Task<LecturaGrupoMedidorResult>> leer)
     {
         LecturaGrupoMedidorResult resultado;
         try
         {
-            resultado = await _servicio.SolicitarGrupoAsync(request, grupo);
+            resultado = await leer();
         }
         catch (KeyNotFoundException ex)
         {
