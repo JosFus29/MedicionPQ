@@ -188,7 +188,7 @@ public class ConexionMedidorController : ControllerBase
     public Task<IActionResult> SolicitarFechaHora([FromBody] ConexionMedidorRequest request)
         => SolicitarPuntosAjuste(request, SeccionPuntosAjuste.FechaHora);
 
-    /// <summary>Conecta con el medidor y solicita la versión del firmware (único punto activo con IdGF = 8 e IdGE = 13, SolFirmware).</summary>
+    /// <summary>Conecta con el medidor y solicita la versión del firmware (único punto activo con Tag = "FIRMWARE", SolFirmware).</summary>
     [HttpPost("firmware")]
     [ProducesResponseType(typeof(IReadOnlyList<LecturaPuntoResult>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]

@@ -296,9 +296,9 @@ El apartado "Puntos de ajuste" del front se llena con una ruta por sección; cad
 | `/api/ConexionMedidor/limitesalarmas` | Límites de alarmas | `4` | `7` | `ALTO_V`, `BAJO_V`, `MAX_I`, `DESB_V`, `DESB_I`, `THD_V`, `THD_I` (FLOAT32) | `SolLimAlarms` |
 | `/api/ConexionMedidor/identificadores` | Identificadores | `4` | `8` y `9` | `DIR_RED` (Int16), `NUM_SERIE1` (STRING), `TIPO_MED` (Int16) | `SolIDs` |
 | `/api/ConexionMedidor/fechahora` | Fecha y hora | `4` | `10` | `FECHA_HORA` (BCD) | `SolFechaHora` |
-| `/api/ConexionMedidor/firmware` | Firmware | `8` | `13` | `FIRMWARE` (STRING) | `SolFirmware` |
+| `/api/ConexionMedidor/firmware` | Firmware | — | — | `FIRMWARE` (STRING), se busca por `Tag` | `SolFirmware` |
 
-Los puntos se piden en el orden de su `DirCCEC`. `fechahora` y `firmware` envían a la DLL un solo punto: si hay más de un punto activo con ese `IdGF`/`IdGE`, la API responde `503` sin llamar a la DLL.
+Los puntos se piden en el orden de su `DirCCEC`. El firmware no se busca por `IdGF`/`IdGE` sino por su `Tag`: el punto activo con `Tag = FIRMWARE`. `fechahora` y `firmware` envían a la DLL un solo punto: si hay más de un punto activo que cumple el filtro (mismo `IdGF`/`IdGE`, o el mismo `Tag`), la API responde `503` sin llamar a la DLL.
 
 Respuesta `200` (ejemplo de `/multiplicadores`):
 

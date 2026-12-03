@@ -175,14 +175,15 @@ public class ConexionMedidorService : IConexionMedidorService
         LeerGrupoAsync(request, grupo, tagsQueDebenExistir: null);
 
     /// <summary>
-    /// Obtiene de PuntosIO los puntos activos (Edo = 1) de la sección de puntos de ajuste (su IdGF y sus IdGE)
-    /// y solicita sus valores a la DLL. Cada punto se devuelve con su TipoDato de PuntosIO.
+    /// Obtiene de PuntosIO los puntos activos (Edo = 1) de la sección de puntos de ajuste (por su IdGF y sus IdGE,
+    /// o por su Tag en el caso del firmware) y solicita sus valores a la DLL. Cada punto se devuelve con su TipoDato de PuntosIO.
     /// </summary>
     public Task<LecturaGrupoMedidorResult> SolicitarPuntosAjusteAsync(ConexionMedidorRequest request, SeccionPuntosAjuste seccion) =>
         LeerPuntosAsync(
             request,
             seccion.IdGF(),
             seccion.IdGEs(),
+            seccion.Tag(),
             seccion.Descripcion(),
             tagsQueDebenExistir: null,
             puntoUnico: seccion.EsPuntoUnico(),
@@ -278,6 +279,7 @@ public class ConexionMedidorService : IConexionMedidorService
             request,
             (int)grupo,
             idGEs: null,
+            tag: null,
             grupo.Descripcion(),
             tagsQueDebenExistir,
             puntoUnico: false,
@@ -285,45 +287,61 @@ public class ConexionMedidorService : IConexionMedidorService
             (medidor, puntos) => _comsClient.ConectarYSolicitarGrupoAsync(medidor, puntos, grupo));
 
     /// <summary>
-    /// Flujo común de las lecturas con lista de puntos: carga de PuntosIO los puntos activos (Edo = 1) con el
-    /// <paramref name="idGF"/> indicado y, si se dan, solo con esos <paramref name="idGEs"/>, ordenados por DirCCEC;
-    /// los valida, los convierte al DTO de la DLL y ejecuta <paramref name="solicitar"/> (Conectar y el Sol* que toque).
+    /// Flujo común de las lecturas con lista de puntos: carga de PuntosIO los puntos activos (Edo = 1) que cumplen
+    /// los filtros que se den (<paramref name="idGF"/>, <paramref name="idGEs"/> y <paramref name="tag"/>), ordenados por
+    /// DirCCEC; los valida, los convierte al DTO de la DLL y ejecuta <paramref name="solicitar"/> (Conectar y el Sol* que toque).
     /// Si <paramref name="puntoUnico"/> es true, debe haber exactamente un punto activo. Si <paramref name="incluirTipoDato"/>
     /// es true, cada punto del resultado lleva su TipoDato de PuntosIO.
     /// </summary>
     private async Task<LecturaGrupoMedidorResult> LeerPuntosAsync(
         ConexionMedidorRequest request,
-        int idGF,
+        int? idGF,
         IReadOnlyList<int>? idGEs,
+        string? tag,
         string descripcion,
         IReadOnlyList<string>? tagsQueDebenExistir,
         bool puntoUnico,
         bool incluirTipoDato,
         Func<MedidorComs, List<PuntoIODtoComs>, Task<(bool Conectado, bool LecturaExitosa)>> solicitar)
     {
+        if (idGF is null && tag is null)
+            throw new ArgumentException("Se necesita IdGF o Tag para seleccionar los puntos de PuntosIO.");
+
         var (idMedidor, medidorComs) = await ObtenerMedidorComsAsync(request.IdMedidor);
-        var textoIdGEs = idGEs is null ? "todos" : string.Join(",", idGEs);
-        var filtroTexto = idGEs is null ? $"IdGF = {idGF}" : $"IdGF = {idGF} e IdGE = {string.Join(" o ", idGEs)}";
+
+        // Texto del filtro para mensajes y logs, por ejemplo "IdGF = 4 e IdGE = 8 o 9" o "Tag = FIRMWARE".
+        var condiciones = new List<string>();
+        if (idGF is not null)
+            condiciones.Add($"IdGF = {idGF}");
+        if (idGEs is not null)
+            condiciones.Add($"IdGE = {string.Join(" o ", idGEs)}");
+        if (tag is not null)
+            condiciones.Add($"Tag = {tag}");
+        var filtroTexto = string.Join(" e ", condiciones);
 
         _logger.LogInformation(
-            "Buscando puntos de {Grupo} en PuntosIO: IdMedidor={IdMedidor}, IdGF={IdGF}, IdGE={IdGE}",
+            "Buscando puntos de {Grupo} en PuntosIO: IdMedidor={IdMedidor}, Filtro={Filtro}",
             descripcion,
             idMedidor,
-            idGF,
-            textoIdGEs);
+            filtroTexto);
 
-        // Solo se piden los puntos activos (Edo = 1) del grupo funcional y, si se indican, de esos grupos eléctricos.
+        // Solo se piden los puntos activos (Edo = 1) que cumplen los filtros indicados.
         var consulta = _db.PuntosIO
             .AsNoTracking()
-            .Where(punto => punto.IdGF == idGF && punto.Edo);
+            .Where(punto => punto.Edo);
+        if (idGF is not null)
+            consulta = consulta.Where(punto => punto.IdGF == idGF);
         if (idGEs is not null)
             consulta = consulta.Where(punto => idGEs.Contains(punto.IdGE));
+        if (tag is not null)
+            consulta = consulta.Where(punto => punto.Tag == tag);
 
         var puntosBd = await consulta
             .OrderBy(punto => punto.DirCCEC)
             .Select(punto => new
             {
                 punto.IdPunto,
+                punto.IdGF,
                 punto.IdGE,
                 punto.Tag,
                 punto.Descripcion,
@@ -336,9 +354,8 @@ public class ConexionMedidorService : IConexionMedidorService
         if (puntosBd.Count == 0)
         {
             _logger.LogWarning(
-                "No hay puntos PuntosIO activos con IdGF={IdGF}, IdGE={IdGE} ({Grupo}); no se llamará a la DLL. IdMedidor={IdMedidor}",
-                idGF,
-                textoIdGEs,
+                "No hay puntos PuntosIO activos con {Filtro} ({Grupo}); no se llamará a la DLL. IdMedidor={IdMedidor}",
+                filtroTexto,
                 descripcion,
                 idMedidor);
             throw new InvalidOperationException($"No hay puntos activos configurados con {filtroTexto} para solicitar {descripcion}.");
@@ -347,11 +364,10 @@ public class ConexionMedidorService : IConexionMedidorService
         if (puntoUnico && puntosBd.Count > 1)
         {
             _logger.LogWarning(
-                "Hay más de un punto activo para {Grupo}, que se lee con un solo punto; no se llamará a la DLL. IdMedidor={IdMedidor}, IdGF={IdGF}, IdGE={IdGE}, Tags={Tags}",
+                "Hay más de un punto activo para {Grupo}, que se lee con un solo punto; no se llamará a la DLL. IdMedidor={IdMedidor}, Filtro={Filtro}, Tags={Tags}",
                 descripcion,
                 idMedidor,
-                idGF,
-                textoIdGEs,
+                filtroTexto,
                 string.Join(",", puntosBd.Select(punto => punto.Tag)));
             throw new InvalidOperationException(
                 $"La lectura de {descripcion} usa un solo punto, pero hay {puntosBd.Count} puntos activos con {filtroTexto}: " +
@@ -361,7 +377,7 @@ public class ConexionMedidorService : IConexionMedidorService
         if (tagsQueDebenExistir is not null)
         {
             var faltantes = tagsQueDebenExistir
-                .Where(tag => !puntosBd.Any(punto => string.Equals(punto.Tag.Trim(), tag, StringComparison.OrdinalIgnoreCase)))
+                .Where(tagRequerido => !puntosBd.Any(punto => string.Equals(punto.Tag.Trim(), tagRequerido, StringComparison.OrdinalIgnoreCase)))
                 .ToList();
             var repetidos = puntosBd
                 .Where(punto => tagsQueDebenExistir.Contains(punto.Tag.Trim(), StringComparer.OrdinalIgnoreCase))
@@ -373,10 +389,10 @@ public class ConexionMedidorService : IConexionMedidorService
             if (faltantes.Count > 0 || repetidos.Count > 0)
             {
                 _logger.LogWarning(
-                    "Puntos de {Grupo} incompletos para la lectura; no se llamará a la DLL. IdMedidor={IdMedidor}, IdGF={IdGF}, Faltantes={Faltantes}, Repetidos={Repetidos}",
+                    "Puntos de {Grupo} incompletos para la lectura; no se llamará a la DLL. IdMedidor={IdMedidor}, Filtro={Filtro}, Faltantes={Faltantes}, Repetidos={Repetidos}",
                     descripcion,
                     idMedidor,
-                    idGF,
+                    filtroTexto,
                     string.Join(",", faltantes),
                     string.Join(",", repetidos));
 
@@ -387,7 +403,7 @@ public class ConexionMedidorService : IConexionMedidorService
                     problemas.Add($"están repetidos: {string.Join(", ", repetidos)}");
 
                 throw new InvalidOperationException(
-                    $"Los puntos con IdGF = {idGF} necesarios para la lectura no están bien configurados en PuntosIO ({string.Join("; ", problemas)}).");
+                    $"Los puntos con {filtroTexto} necesarios para la lectura no están bien configurados en PuntosIO ({string.Join("; ", problemas)}).");
             }
         }
 
@@ -399,12 +415,12 @@ public class ConexionMedidorService : IConexionMedidorService
         if (puntosInvalidos.Count > 0)
         {
             _logger.LogError(
-                "Hay puntos de {Grupo} con direcciones fuera del rango ushort de la DLL. IdMedidor={IdMedidor}, IdGF={IdGF}, IdPuntos={IdPuntos}",
+                "Hay puntos de {Grupo} con direcciones fuera del rango ushort de la DLL. IdMedidor={IdMedidor}, Filtro={Filtro}, IdPuntos={IdPuntos}",
                 descripcion,
                 idMedidor,
-                idGF,
+                filtroTexto,
                 string.Join(",", puntosInvalidos.Select(punto => punto.IdPunto)));
-            throw new InvalidOperationException($"Uno o más puntos con IdGF = {idGF} tienen direcciones fuera del rango que admite la DLL.");
+            throw new InvalidOperationException($"Uno o más puntos con {filtroTexto} tienen direcciones fuera del rango que admite la DLL.");
         }
 
         var puntosDll = puntosBd
@@ -417,11 +433,11 @@ public class ConexionMedidorService : IConexionMedidorService
             .ToList();
 
         _logger.LogInformation(
-            "Se cargarán puntos de {Grupo} desde PuntosIO: IdMedidor={IdMedidor}, CantidadPuntos={CantidadPuntos}, IdGF={IdGF}, UsarRF={UsarRF}",
+            "Se cargarán puntos de {Grupo} desde PuntosIO: IdMedidor={IdMedidor}, CantidadPuntos={CantidadPuntos}, Filtro={Filtro}, UsarRF={UsarRF}",
             descripcion,
             idMedidor,
             puntosDll.Count,
-            idGF,
+            filtroTexto,
             _comsClient.UsarRF);
 
         var cronometro = Stopwatch.StartNew();
@@ -440,10 +456,10 @@ public class ConexionMedidorService : IConexionMedidorService
             .ToList();
 
         _logger.LogInformation(
-            "Terminó la solicitud de {Grupo}: IdMedidor={IdMedidor}, IdGF={IdGF}, Conectado={Conectado}, LecturaExitosa={LecturaExitosa}, CantidadPuntos={CantidadPuntos}, DuracionMs={DuracionMs}",
+            "Terminó la solicitud de {Grupo}: IdMedidor={IdMedidor}, Filtro={Filtro}, Conectado={Conectado}, LecturaExitosa={LecturaExitosa}, CantidadPuntos={CantidadPuntos}, DuracionMs={DuracionMs}",
             descripcion,
             idMedidor,
-            idGF,
+            filtroTexto,
             conectado,
             lecturaExitosa,
             puntosResultado.Count,
@@ -452,7 +468,8 @@ public class ConexionMedidorService : IConexionMedidorService
         return new LecturaGrupoMedidorResult
         {
             IdMedidor = idMedidor,
-            IdGF = idGF,
+            // Si se buscó por Tag, el IdGF es el del punto encontrado.
+            IdGF = idGF ?? puntosBd[0].IdGF,
             Conectado = conectado,
             LecturaExitosa = lecturaExitosa,
             Mensaje = !conectado

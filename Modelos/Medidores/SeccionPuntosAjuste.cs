@@ -19,7 +19,7 @@ public enum SeccionPuntosAjuste
     /// <summary>Fecha y hora del medidor (IdGF = 4, IdGE = 10 "FH"), un solo punto; la DLL la lee con SolFechaHora.</summary>
     FechaHora,
 
-    /// <summary>Versión del firmware (IdGF = 8 "Varios", IdGE = 13), un solo punto; la DLL la lee con SolFirmware.</summary>
+    /// <summary>Versión del firmware: el punto con Tag = "FIRMWARE", un solo punto; la DLL la lee con SolFirmware.</summary>
     Firmware
 }
 
@@ -29,21 +29,28 @@ public static class SeccionPuntosAjusteExtensions
     /// <summary>idGF de "Setpoints" en IO_GrupoFuncional.</summary>
     private const int IdGFSetpoints = 4;
 
-    /// <summary>idGF de "Varios" en IO_GrupoFuncional (ahí está el punto FIRMWARE).</summary>
-    private const int IdGFVarios = 8;
+    /// <summary>Tag del punto de PuntosIO con la versión del firmware.</summary>
+    private const string TagFirmware = "FIRMWARE";
 
-    /// <summary>IdGF de los puntos de la sección.</summary>
-    public static int IdGF(this SeccionPuntosAjuste seccion) =>
-        seccion == SeccionPuntosAjuste.Firmware ? IdGFVarios : IdGFSetpoints;
+    /// <summary>
+    /// Tag con que se busca el punto de la sección, o null si la sección se busca por IdGF e IdGE.
+    /// Solo Firmware se busca por Tag.
+    /// </summary>
+    public static string? Tag(this SeccionPuntosAjuste seccion) =>
+        seccion == SeccionPuntosAjuste.Firmware ? TagFirmware : null;
 
-    /// <summary>IdGE de los puntos de la sección.</summary>
-    public static IReadOnlyList<int> IdGEs(this SeccionPuntosAjuste seccion) => seccion switch
+    /// <summary>IdGF de los puntos de la sección; null si la sección se busca por <see cref="Tag"/>.</summary>
+    public static int? IdGF(this SeccionPuntosAjuste seccion) =>
+        seccion == SeccionPuntosAjuste.Firmware ? null : IdGFSetpoints;
+
+    /// <summary>IdGE de los puntos de la sección; null si la sección se busca por <see cref="Tag"/>.</summary>
+    public static IReadOnlyList<int>? IdGEs(this SeccionPuntosAjuste seccion) => seccion switch
     {
         SeccionPuntosAjuste.Multiplicadores => [6],
         SeccionPuntosAjuste.LimitesAlarmas => [7],
         SeccionPuntosAjuste.Identificadores => [8, 9],
         SeccionPuntosAjuste.FechaHora => [10],
-        SeccionPuntosAjuste.Firmware => [13],
+        SeccionPuntosAjuste.Firmware => null,
         _ => throw new ArgumentOutOfRangeException(nameof(seccion), seccion, "Sección de puntos de ajuste no reconocida.")
     };
 
