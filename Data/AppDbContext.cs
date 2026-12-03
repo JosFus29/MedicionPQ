@@ -74,6 +74,12 @@ public class AppDbContext : DbContext
     /// </summary>
     public DbSet<Vars5M> Vars5M { get; set; }
 
+    /// <summary>
+    /// Bitácora del programa de recolección (tabla ResumenRecoleccion): resultado por medidor, variable, fase y día.
+    /// La API solo la lee.
+    /// </summary>
+    public DbSet<ResumenRecoleccion> ResumenRecoleccion { get; set; }
+
     /// <summary>Configura la relación de muchos medidores hacia un único controlador RF.</summary>
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

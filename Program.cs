@@ -132,6 +132,8 @@ builder.Services.AddScoped<ILogService, LogService>();
 builder.Services.AddScoped<TokenService>();
 // Registra el servicio de variables eléctricas (Vars5M) para inyección de dependencias.
 builder.Services.AddScoped<IVars5MService, Vars5MService>();
+// Lectura de ResumenRecoleccion (bitácora del programa de recolección) para /api/ResumenRecoleccion.
+builder.Services.AddScoped<IResumenRecoleccionService, ResumenRecoleccionService>();
 
 // Comprueba la configuración JWT antes de iniciar para evitar emitir tokens con datos incompletos.
 var jwtKey = builder.Configuration["Jwt:Key"];
