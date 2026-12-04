@@ -72,7 +72,7 @@ La serialización JSON usa camel case para propiedades PascalCase (por ejemplo `
 | `GET /api/Logs/archivos` | Administrador | Lista los archivos de log disponibles, del más reciente al más antiguo. |
 | `GET /api/Logs?fecha=&nivel=&maximo=` | Administrador | Últimas entradas (hasta 2000) de un día. |
 | `GET /api/Logs/buscar` | Administrador | Busca en varios días con filtro de nivel y texto, con páginas para recorrer todas las entradas (ver *Consulta de logs*). |
-| `GET /api/ResumenRecoleccion?fecha=` | Administrador | Bitácora de Recolección: filas de `ResumenRecoleccion` de un día con los nombres de controlador, medidor y variable (ver *Bitácora de Recolección*). |
+| `GET /api/ResumenRecoleccion?fecha=` | Administrador | Bitácora de Recolección: filas de `ResumenRecoleccion` de un día; `idCtrlRF`, `idMedidor` e `idVar5M` llevan el nombre de controlador, medidor y variable (ver *Bitácora de Recolección*). |
 | `GET /api/ResumenRecoleccion/fechas` | Administrador | Fechas con recolección, de la más reciente a la más antigua. |
 | `GET /api/EventosConfig` | Usuario autenticado | Lista los eventos configurados. |
 | `GET /api/EventosConfig/{id}` | Usuario autenticado | Consulta el detalle de un evento. |
@@ -442,14 +442,13 @@ Ejemplo: `GET /api/Logs/buscar?desde=2026-11-01&hasta=2026-12-02&nivel=ERR&busca
 
 La tabla `ResumenRecoleccion` es la bitácora del programa de recolección: guarda, por día, el resultado de recolectar cada variable y fase de cada medidor. **La API solo la lee**; no tiene ninguna operación que escriba en ella (la bitácora propia de la API son los logs). Solo pueden consultarla SuperAdministrador y Administrador.
 
-`GET /api/ResumenRecoleccion?fecha=2026-12-02` devuelve todas las filas de ese día, ordenadas por `idCtrlRF`, `idMedidor`, `idVar5M` y `fase`, con los nombres ya unidos de `ControladorRF`, `MedidorQP` y `Vars5M`:
+`GET /api/ResumenRecoleccion?fecha=2026-12-02` devuelve todas las filas de ese día con las columnas de la tabla, ordenadas por `idCtrlRF`, `idMedidor`, `idVar5M` y `fase` (por número). En `idCtrlRF`, `idMedidor` e `idVar5M` va el nombre al que apuntan en lugar del número: `ControladorRF.nombre`, `MedidorQP.descripcion` y `Vars5M.nombre`:
 
 ```json
 [
   {
-    "idCtrlRF": 1, "nombreControlador": "LABElectronica",
-    "idMedidor": 1, "descripcionMedidor": "MedidorPruebaPQ1", "dirRed": 65535,
-    "idVar5M": 9, "variable": "Voltaje", "simbolo": "P5M_V", "fase": 1,
+    "id": 123, "idCtrlRF": "LABElectronica", "idMedidor": "MedidorPruebaPQ1",
+    "fecha": "2026-12-02", "idVar5M": "Voltaje", "fase": 1,
     "horaInicioRec": "10:18:15", "horaFinRec": "10:32:40", "duracionRec": "00:14:25",
     "resultado": "Completo"
   }
@@ -459,7 +458,7 @@ La tabla `ResumenRecoleccion` es la bitácora del programa de recolección: guar
 - `fecha` es obligatoria (`AAAA-MM-DD`); si falta o no es válida responde `400`. Un día sin recolección devuelve `[]`.
 - No hay paginación: son pocas filas por día (194 el 2026-12-02).
 - `resultado` es `Completo`, `Incompleto` o `SinDatos`. `duracionRec` es `null` cuando la tabla no la tiene.
-- La tabla no tiene llaves foráneas: si un controlador, medidor o variable ya no existe, la fila sale igual con `nombreControlador`, `descripcionMedidor`/`dirRed` o `variable`/`simbolo` en `null`.
+- La tabla no tiene llaves foráneas: si un controlador, medidor o variable ya no existe, la fila sale igual y en esa columna va su id como texto (p. ej. `"idMedidor": "99"`).
 - Un medidor sin filas ese día no aparece en la respuesta.
 
 `GET /api/ResumenRecoleccion/fechas` devuelve las fechas que tienen recolección, sin repetir y de la más reciente a la más antigua (`["2026-12-02", "2026-12-01", ...]`), para el selector de fecha.

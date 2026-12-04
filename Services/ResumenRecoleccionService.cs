@@ -24,7 +24,7 @@ public class ResumenRecoleccionService : IResumenRecoleccionService
     public async Task<IReadOnlyList<ResumenRecoleccionDto>> ObtenerPorFechaAsync(DateOnly fecha)
     {
         // LEFT JOIN: la tabla no tiene llaves foráneas; si se borró el controlador, el medidor o la variable,
-        // la fila se devuelve igual con el nombre en null.
+        // la fila se devuelve igual y en esa columna va el id como texto.
         var filas = await (
             from r in _db.ResumenRecoleccion.AsNoTracking()
             where r.fecha == fecha
@@ -37,14 +37,14 @@ public class ResumenRecoleccionService : IResumenRecoleccionService
             orderby r.idCtrlRF, r.idMedidor, r.idVar5M, r.fase
             select new
             {
+                r.id,
                 r.idCtrlRF,
-                NombreControlador = c == null ? null : c.nombre,
+                Controlador = c == null ? null : c.nombre,
                 r.idMedidor,
-                DescripcionMedidor = m == null ? null : m.descripcion,
-                DirRed = m == null ? (int?)null : m.dirRed,
+                Medidor = m == null ? null : m.descripcion,
+                r.fecha,
                 r.idVar5M,
                 Variable = v == null ? null : v.nombre,
-                Simbolo = v == null ? null : v.simbolo,
                 r.fase,
                 r.HoraInicioRec,
                 r.HoraFinRec,
@@ -53,18 +53,15 @@ public class ResumenRecoleccionService : IResumenRecoleccionService
             })
             .ToListAsync();
 
-        // El formato de horas se aplica en memoria para no depender de la traducción a SQL.
+        // El formato de horas y el respaldo al id se aplican en memoria para no depender de la traducción a SQL.
         return filas
             .Select(f => new ResumenRecoleccionDto
             {
-                IdCtrlRF = f.idCtrlRF,
-                NombreControlador = f.NombreControlador?.Trim(),
-                IdMedidor = f.idMedidor,
-                DescripcionMedidor = f.DescripcionMedidor?.Trim(),
-                DirRed = f.DirRed,
-                IdVar5M = f.idVar5M,
-                Variable = f.Variable?.Trim(),
-                Simbolo = f.Simbolo?.Trim(),
+                Id = f.id,
+                IdCtrlRF = NombreOId(f.Controlador, f.idCtrlRF),
+                IdMedidor = NombreOId(f.Medidor, f.idMedidor),
+                Fecha = f.fecha,
+                IdVar5M = NombreOId(f.Variable, f.idVar5M),
                 Fase = f.fase,
                 HoraInicioRec = f.HoraInicioRec.ToString(FormatoHora),
                 HoraFinRec = f.HoraFinRec.ToString(FormatoHora),
@@ -73,6 +70,10 @@ public class ResumenRecoleccionService : IResumenRecoleccionService
             })
             .ToList();
     }
+
+    /// <summary>El nombre asociado sin espacios sobrantes; si el registro ya no existe, el id como texto.</summary>
+    private static string NombreOId(string? nombre, int id) =>
+        string.IsNullOrWhiteSpace(nombre) ? id.ToString() : nombre.Trim();
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<DateOnly>> ObtenerFechasAsync() =>

@@ -44,7 +44,7 @@ public class ResumenRecoleccionServiceTests
         db.ResumenRecoleccion.AddRange(
             Fila(1, Dia2, 1, 9, 2, "Incompleto"),
             Fila(2, Dia2, 1, 9, 1, "Completo", new TimeSpan(0, 14, 25)),
-            // Medidor y variable que ya no existen: la fila debe salir igual, con nombres en null.
+            // Medidor y variable que ya no existen: la fila debe salir igual, con el id como texto.
             Fila(3, Dia2, 99, 77, 1, "SinDatos"),
             Fila(4, Dia1, 1, 9, 1, "Completo"),
             Fila(5, Dia1, 1, 9, 2, "Completo"));
@@ -63,13 +63,12 @@ public class ResumenRecoleccionServiceTests
         Assert.Equal(3, filas.Count);
 
         var primera = filas[0];
-        Assert.Equal(1, primera.IdMedidor);
+        Assert.Equal(2, primera.Id);
+        Assert.Equal("LABElectronica", primera.IdCtrlRF);
+        Assert.Equal("MedidorPruebaPQ1", primera.IdMedidor);
+        Assert.Equal(Dia2, primera.Fecha);
+        Assert.Equal("Voltaje", primera.IdVar5M);
         Assert.Equal(1, primera.Fase);
-        Assert.Equal("LABElectronica", primera.NombreControlador);
-        Assert.Equal("MedidorPruebaPQ1", primera.DescripcionMedidor);
-        Assert.Equal(65535, primera.DirRed);
-        Assert.Equal("Voltaje", primera.Variable);
-        Assert.Equal("P5M_V", primera.Simbolo);
         Assert.Equal("10:18:15", primera.HoraInicioRec);
         Assert.Equal("10:32:40", primera.HoraFinRec);
         Assert.Equal("00:14:25", primera.DuracionRec);
@@ -80,18 +79,16 @@ public class ResumenRecoleccionServiceTests
     }
 
     [Fact]
-    public async Task ObtenerPorFecha_FilaSinMedidorNiVariable_SaleConNombresNull()
+    public async Task ObtenerPorFecha_FilaSinMedidorNiVariable_SaleConElIdComoTexto()
     {
         var servicio = new ResumenRecoleccionService(await CrearDbAsync());
 
         var filas = await servicio.ObtenerPorFechaAsync(Dia2);
-        var huerfana = filas.Single(f => f.IdMedidor == 99);
+        var huerfana = filas.Single(f => f.Id == 3);
 
-        Assert.Equal("LABElectronica", huerfana.NombreControlador);
-        Assert.Null(huerfana.DescripcionMedidor);
-        Assert.Null(huerfana.DirRed);
-        Assert.Null(huerfana.Variable);
-        Assert.Null(huerfana.Simbolo);
+        Assert.Equal("LABElectronica", huerfana.IdCtrlRF);
+        Assert.Equal("99", huerfana.IdMedidor);
+        Assert.Equal("77", huerfana.IdVar5M);
         Assert.Equal("SinDatos", huerfana.Resultado);
     }
 
