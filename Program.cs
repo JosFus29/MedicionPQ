@@ -1,6 +1,7 @@
 using MedicionPQ.Data;
 using MedicionPQ.Logging;
 using MedicionPQ.Middleware;
+using MedicionPQ.Modelos;
 using MedicionPQ.Modelos.Medidores;
 using MedicionPQ.Services;
 using MedicionPQ.Services.Medidores;
@@ -134,6 +135,9 @@ builder.Services.AddScoped<TokenService>();
 builder.Services.AddScoped<IVars5MService, Vars5MService>();
 // Lectura de ResumenRecoleccion (bitácora del programa de recolección) para /api/ResumenRecoleccion.
 builder.Services.AddScoped<IResumenRecoleccionService, ResumenRecoleccionService>();
+// Lectura en crudo de los logs del recolector (RecolectorPQ:CarpetaLogs) para /api/LogsRecolector.
+builder.Services.Configure<RecolectorPQOptions>(builder.Configuration.GetSection(RecolectorPQOptions.Seccion));
+builder.Services.AddScoped<ILogsRecolectorService, LogsRecolectorService>();
 
 // Comprueba la configuración JWT antes de iniciar para evitar emitir tokens con datos incompletos.
 var jwtKey = builder.Configuration["Jwt:Key"];
